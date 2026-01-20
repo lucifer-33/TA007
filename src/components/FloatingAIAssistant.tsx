@@ -311,7 +311,7 @@ Be conversational, helpful, and concise. Use emojis occasionally. Keep responses
 
     return (
         <>
-            {/* Floating Button */}
+            {/* Floating Button - Responsive */}
             <AnimatePresence>
                 {!isOpen && (
                     <motion.button
@@ -321,7 +321,7 @@ Be conversational, helpful, and concise. Use emojis occasionally. Keep responses
                         whileHover={{ scale: 1.1, y: -4 }}
                         whileTap={{ scale: 0.9 }}
                         onClick={() => setIsOpen(true)}
-                        className="fixed bottom-6 right-6 z-50 w-16 h-16 rounded-full bg-gradient-to-r from-purple-500 via-pink-500 to-orange-500 text-white shadow-2xl flex items-center justify-center hover:shadow-purple-500/50 transition-all"
+                        className="fixed bottom-4 right-4 sm:bottom-6 sm:right-6 z-50 w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-gradient-to-r from-purple-500 via-pink-500 to-orange-500 text-white shadow-2xl flex items-center justify-center hover:shadow-purple-500/50 transition-all touch-target"
                     >
                         <motion.div
                             animate={{
@@ -333,7 +333,7 @@ Be conversational, helpful, and concise. Use emojis occasionally. Keep responses
                                 y: { repeat: Infinity, duration: 1.5 }
                             }}
                         >
-                            <Bot className="w-8 h-8" />
+                            <Bot className="w-7 h-7 sm:w-8 sm:h-8" />
                         </motion.div>
                         {/* Pulse effect */}
                         <span className="absolute inset-0 rounded-full bg-purple-500 animate-ping opacity-20" />
@@ -343,14 +343,14 @@ Be conversational, helpful, and concise. Use emojis occasionally. Keep responses
                 )}
             </AnimatePresence>
 
-            {/* Chat Window */}
+            {/* Chat Window - Responsive */}
             <AnimatePresence>
                 {isOpen && (
                     <motion.div
                         initial={{ opacity: 0, y: 100, scale: 0.8 }}
                         animate={{ opacity: 1, y: 0, scale: 1 }}
                         exit={{ opacity: 0, y: 100, scale: 0.8 }}
-                        className="fixed bottom-6 right-6 z-50 w-96 h-[600px] bg-white rounded-3xl shadow-2xl flex flex-col overflow-hidden"
+                        className="fixed bottom-0 right-0 sm:bottom-6 sm:right-6 z-50 w-full h-full sm:w-96 sm:h-[600px] sm:max-h-[80vh] bg-white sm:rounded-3xl shadow-2xl flex flex-col overflow-hidden"
                     >
                         {/* Header */}
                         <div className="bg-gradient-to-r from-purple-500 via-pink-500 to-orange-500 p-4 flex items-center justify-between">

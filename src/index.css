@@ -39,6 +39,56 @@
     perspective: 1000px;
   }
 
+  /* Smooth responsive transitions */
+  .smooth-resize {
+    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  }
+
+  .smooth-layout {
+    transition: width 0.3s ease-in-out, height 0.3s ease-in-out, padding 0.3s ease-in-out, margin 0.3s ease-in-out;
+  }
+
+  /* Touch-friendly utilities */
+  .touch-target {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  /* Responsive text utilities */
+  .text-responsive-sm {
+    font-size: clamp(0.75rem, 2vw, 0.875rem);
+  }
+
+  .text-responsive-base {
+    font-size: clamp(0.875rem, 2.5vw, 1rem);
+  }
+
+  .text-responsive-lg {
+    font-size: clamp(1rem, 3vw, 1.125rem);
+  }
+
+  .text-responsive-xl {
+    font-size: clamp(1.125rem, 3.5vw, 1.25rem);
+  }
+
+  .text-responsive-2xl {
+    font-size: clamp(1.25rem, 4vw, 1.5rem);
+  }
+
+  .text-responsive-3xl {
+    font-size: clamp(1.5rem, 5vw, 1.875rem);
+  }
+
+  .text-responsive-4xl {
+    font-size: clamp(1.875rem, 6vw, 2.25rem);
+  }
+
+  /* Container responsive padding */
+  .container-responsive {
+    padding-left: clamp(1rem, 3vw, 2rem);
+    padding-right: clamp(1rem, 3vw, 2rem);
+  }
+
   @keyframes float {
     0%,
     100% {
@@ -82,4 +132,21 @@
     animation: shimmer 2s infinite;
     background-size: 1000px 100%;
   }
+}
+
+/* Global responsive improvements */
+* {
+  /* Prevent text from overflowing on small screens */
+  overflow-wrap: break-word;
+  word-wrap: break-word;
+}
+
+/* Smooth scrolling for all browsers */
+html {
+  scroll-behavior: smooth;
+}
+
+/* Improve touch scrolling on iOS */
+body {
+  -webkit-overflow-scrolling: touch;
 }

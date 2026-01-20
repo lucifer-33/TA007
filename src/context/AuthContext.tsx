@@ -1,7 +1,8 @@
 "use client"
 
-import { createContext, useContext, useState, type ReactNode } from "react"
-import { studentDatabase, staffDatabase } from "../data/mockDatabase"
+import { createContext, useContext, useState, useEffect, type ReactNode } from "react"
+import * as authService from "../services/authService"
+import type { Session } from '@supabase/supabase-js'
 
 export type UserRole = "student" | "staff" | "admin"
 
@@ -12,136 +13,124 @@ interface User {
   name: string
   email?: string
   phone?: string
+  profile?: any
 }
 
 interface AuthContextType {
   isLoggedIn: boolean
   user: User | null
-  login: (collegeId: string, role: UserRole) => void
-  logout: () => void
+  session: Session | null
+  login: (collegeId: string, password: string, role: UserRole) => Promise<{ success: boolean; error?: string }>
+  logout: () => Promise<void>
+  loading: boolean
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined)
 
-const VALID_STUDENTS = [
-  "BT240002DS",
-  "BT240003DS",
-  "BT240004DS",
-  "BT240005DS",
-  "BT240006DS",
-  "BT240007DS",
-  "BT240008DS",
-  "BT240009DS",
-  "BT240010DS",
-  "BT240011DS",
-  "BT240012DS",
-  "BT240013DS",
-  "BT240014DS",
-  "BT240015DS",
-  "BT240016DS",
-  "BT240017DS",
-  "BT240018DS",
-  "BT240019DS",
-  "BT240020DS",
-  "BT240021DS",
-  "BT240022DS",
-  "BT240023DS",
-  "BT240024DS",
-  "BT240025DS",
-  "BT240026DS",
-  "BT240027DS",
-  "BT240028DS",
-  "BT240029DS",
-  "BT240030DS",
-  "BT240031DS",
-  "BT240032DS",
-  "BT240033DS",
-  "BT240034DS",
-  "BT240035DS",
-  "BT240036DS",
-  "BT240037DS",
-  "BT240038DS",
-  "BT240039DS",
-  "BT240040DS",
-  "BT240041DS",
-  "BT240042DS",
-  "BT240043DS",
-  "BT240044DS",
-  "BT240045DS",
-  "BT240046DS",
-  "BT240047DS",
-  "BT240048DS",
-  "BT240049DS",
-  "BT240050DS",
-  "BT240051DS",
-  "BT240052DS",
-  "BT240053DS",
-  "BT240054DS",
-  "BT240055DS",
-  "BT240056DS",
-  "BT240057DS",
-  "BT240058DS",
-  "BT240060DS",
-  "BT240061DS",
-  "BT240062DS",
-]
-
-const VALID_STAFF = [
-  "AAV",
-  "APN",
-  "CAK",
-  "CPP",
-  "CSB",
-  "CT",
-  "GT",
-  "HAK",
-  "JBM",
-  "KKM",
-  "MMB",
-  "MMW",
-  "NAP",
-  "NB",
-  "NDN",
-  "NP",
-  "NSB",
-  "RBS",
-  "RKP",
-  "RS",
-  "SA",
-  "SB",
-  "SJ",
-  "SVW",
-  "USS",
-  "VGV",
-]
-
-const VALID_ADMINS = ["admin001", "admin002"]
-
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [isLoggedIn, setIsLoggedIn] = useState(false)
   const [user, setUser] = useState<User | null>(null)
-  const [authError, setAuthError] = useState<string | null>(null)
+  const [session, setSession] = useState<Session | null>(null)
+  const [loading, setLoading] = useState(true)
 
-  const login = (collegeId: string, role: UserRole) => {
-    const loggedInUser = loginUser(collegeId, role)
-    if (loggedInUser) {
-      setUser(loggedInUser)
-      setIsLoggedIn(true)
-      setAuthError(null)
-    } else {
-      setAuthError(`Invalid credentials for ${role} role`)
-      setIsLoggedIn(false)
-      setUser(null)
+  // Check for existing session on mount
+  useEffect(() => {
+    checkSession()
+
+    // Subscribe to auth state changes
+    const { data: { subscription } } = authService.onAuthStateChange((event, session) => {
+      console.log('Auth state changed:', event, session)
+      if (session) {
+        setSession(session)
+        setIsLoggedIn(true)
+        // Note: User profile is set during login
+      } else {
+        setSession(null)
+        setIsLoggedIn(false)
+        setUser(null)
+      }
+    })
+
+    return () => {
+      subscription.unsubscribe()
+    }
+  }, [])
+
+  const checkSession = async () => {
+    try {
+      const currentSession = await authService.getSession()
+      if (currentSession) {
+        setSession(currentSession)
+        setIsLoggedIn(true)
+        // Try to restore user from session metadata
+        const userMeta = currentSession.user.user_metadata
+        if (userMeta) {
+          setUser({
+            id: currentSession.user.id,
+            collegeId: userMeta.college_id || '',
+            role: userMeta.role || 'student',
+            name: userMeta.name || '',
+            email: currentSession.user.email,
+          })
+        }
+      }
+    } catch (error) {
+      console.error('Session check error:', error)
+    } finally {
+      setLoading(false)
     }
   }
 
-  const logout = () => {
-    setUser(null)
-    setIsLoggedIn(false)
-    setAuthError(null)
+  const login = async (collegeId: string, password: string, role: UserRole) => {
+    try {
+      setLoading(true)
+      const result = await authService.login({ collegeId, password, role })
+
+      if (result.success && result.user && result.session) {
+        const userData: User = {
+          id: result.user.id,
+          collegeId,
+          role,
+          name: result.user.profile?.name || collegeId,
+          email: result.user.email,
+          phone: result.user.profile?.phone,
+          profile: result.user.profile,
+        }
+
+        setUser(userData)
+        setSession(result.session)
+        setIsLoggedIn(true)
+        return { success: true }
+      } else {
+        return { success: false, error: result.error || 'Login failed' }
+      }
+    } catch (error: any) {
+      console.error('Login error:', error)
+      return { success: false, error: error.message || 'Login failed' }
+    } finally {
+      setLoading(false)
+    }
   }
 
-  return <AuthContext.Provider value={{ isLoggedIn, user, login, logout }}>{children}</AuthContext.Provider>
+  const logout = async () => {
+    try {
+      setLoading(true)
+      await authService.logout()
+      setUser(null)
+      setSession(null)
+      setIsLoggedIn(false)
+    } catch (error) {
+      console.error('Logout error:', error)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  return (
+    <AuthContext.Provider value={{ isLoggedIn, user, session, login, logout, loading }}>
+      {children}
+    </AuthContext.Provider>
+  )
 }
 
 export function useAuth() {
@@ -150,43 +139,4 @@ export function useAuth() {
     throw new Error("useAuth must be used within an AuthProvider")
   }
   return context
-}
-
-const loginUser = (collegeId: string, role: UserRole): User | null => {
-  if (role === "student") {
-    const student = studentDatabase.find((s) => s.id.toUpperCase() === collegeId.toUpperCase())
-    if (student) {
-      return {
-        id: student.id,
-        collegeId: student.id,
-        role: "student",
-        name: student.name,
-        email: student.email,
-        phone: student.phone,
-      }
-    }
-  } else if (role === "staff") {
-    const staff = staffDatabase.find((s) => s.id.toUpperCase() === collegeId.toUpperCase())
-    if (staff) {
-      return {
-        id: staff.id,
-        collegeId: staff.id,
-        role: "staff",
-        name: staff.name,
-        email: staff.email,
-        phone: staff.phone,
-      }
-    }
-  } else if (role === "admin") {
-    if (collegeId === "admin001" || collegeId === "admin002") {
-      return {
-        id: collegeId,
-        collegeId,
-        role: "admin",
-        name: collegeId === "admin001" ? "Dr. Admin One" : "Dr. Admin Two",
-        email: `${collegeId}@college.edu`,
-      }
-    }
-  }
-  return null
 }

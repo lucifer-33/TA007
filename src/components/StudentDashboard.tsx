@@ -17,6 +17,7 @@ import {
   Send,
   CheckCircle,
 } from "lucide-react"
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "./ui/dialog"
 import { useAuth } from "../context/AuthContext"
 import { studentDatabase, notesDatabase, examResultsDatabase, feeDatabase } from "../data/mockDatabase"
 import { EventCalendar } from "./EventCalendar"
@@ -36,6 +37,11 @@ export function StudentDashboard() {
   const [bonafideSubmitted, setBonafideSubmitted] = useState(false)
   const [eventFilter, setEventFilter] = useState("all")
   const [enrollingEventId, setEnrollingEventId] = useState<string | null>(null)
+
+  // Modal states
+  const [showAttendanceModal, setShowAttendanceModal] = useState(false)
+  const [showNoticesModal, setShowNoticesModal] = useState(false)
+  const [processingPayment, setProcessingPayment] = useState(false)
 
   const studentData = studentDatabase.find((s) => s.id === user?.collegeId)
 
@@ -108,27 +114,27 @@ export function StudentDashboard() {
 
   // Render Overview Tab
   const renderOverview = () => (
-    <div className="space-y-8">
+    <div className="space-y-6 sm:space-y-8">
       {/* Header */}
-      <motion.div initial={{ opacity: 0, y: -20 }} animate={{ opacity: 1, y: 0 }} className="mb-8">
-        <div className="flex justify-between items-start">
+      <motion.div initial={{ opacity: 0, y: -20 }} animate={{ opacity: 1, y: 0 }} className="mb-6 sm:mb-8">
+        <div className="flex flex-col sm:flex-row sm:justify-between sm:items-start gap-3">
           <div>
-            <h2 className="text-4xl font-bold text-[#1a2744] mb-2">Welcome, {studentData?.name}</h2>
-            <p className="text-[#1a2744]/70 text-lg">Here's your campus overview for today</p>
+            <h2 className="text-2xl sm:text-3xl lg:text-4xl font-bold text-[#1a2744] mb-2">Welcome, {studentData?.name?.split(' ')[0] || studentData?.name}</h2>
+            <p className="text-sm sm:text-base lg:text-lg text-[#1a2744]/70">Here's your campus overview for today</p>
           </div>
 
-          <div className="bg-white px-4 py-2 rounded-xl shadow-sm border border-gray-100 flex items-center gap-2">
-            <div className={`w-3 h-3 rounded-full ${(!eventsLoading && !enrollmentsLoading) ? "bg-green-500" : "bg-yellow-500 animate-pulse"}`}></div>
-            <span className="text-sm font-medium text-gray-600">
+          <div className="bg-white px-3 sm:px-4 py-1.5 sm:py-2 rounded-lg sm:rounded-xl shadow-sm border border-gray-100 flex items-center gap-2">
+            <div className={`w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full ${(!eventsLoading && !enrollmentsLoading) ? "bg-green-500" : "bg-yellow-500 animate-pulse"}`}></div>
+            <span className="text-xs sm:text-sm font-medium text-gray-600">
               {(!eventsLoading && !enrollmentsLoading) ? "System Online" : "Connecting..."}
             </span>
           </div>
         </div>
       </motion.div>
 
-      {/* Stats Grid */}
+      {/* Stats Grid - Responsive */}
       <motion.div
-        className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6"
+        className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6"
         variants={containerVariants}
         initial="hidden"
         animate="visible"
@@ -137,15 +143,16 @@ export function StudentDashboard() {
         <motion.div
           variants={itemVariants}
           whileHover={{ y: -8, scale: 1.02 }}
-          className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-white to-amber-50 p-6 shadow-2xl group border-2 border-amber-100"
+          onClick={() => setShowAttendanceModal(true)}
+          className="relative overflow-hidden rounded-2xl sm:rounded-3xl bg-gradient-to-br from-white to-amber-50 p-4 sm:p-6 shadow-2xl group border-2 border-amber-100 cursor-pointer touch-target"
         >
-          <div className="absolute top-0 right-0 w-32 h-32 bg-amber-100/50 rounded-full -mr-16 -mt-16 group-hover:scale-150 transition-transform duration-500" />
-          <div className="w-14 h-14 rounded-full bg-white shadow-lg flex items-center justify-center mb-4 relative z-10">
-            <TrendingUp className="w-7 h-7 text-[#1a2744]" />
+          <div className="absolute top-0 right-0 w-24 h-24 sm:w-32 sm:h-32 bg-amber-100/50 rounded-full -mr-12 sm:-mr-16 -mt-12 sm:-mt-16 group-hover:scale-150 transition-transform duration-500" />
+          <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-white shadow-lg flex items-center justify-center mb-3 sm:mb-4 relative z-10">
+            <TrendingUp className="w-6 h-6 sm:w-7 sm:h-7 text-[#1a2744]" />
           </div>
-          <p className="text-[#1a2744]/70 text-sm font-medium mb-1 relative z-10">Attendance Rate</p>
-          <p className="text-4xl font-bold text-[#1a2744] mb-3 relative z-10">87%</p>
-          <div className="mt-4 h-2.5 bg-amber-100 rounded-full overflow-hidden relative z-10">
+          <p className="text-[#1a2744]/70 text-xs sm:text-sm font-medium mb-1 relative z-10">Attendance Rate</p>
+          <p className="text-3xl sm:text-4xl font-bold text-[#1a2744] mb-2 sm:mb-3 relative z-10">87%</p>
+          <div className="mt-3 sm:mt-4 h-2 sm:h-2.5 bg-amber-100 rounded-full overflow-hidden relative z-10">
             <motion.div
               initial={{ width: 0 }}
               animate={{ width: "87%" }}
@@ -160,14 +167,15 @@ export function StudentDashboard() {
         <motion.div
           variants={itemVariants}
           whileHover={{ y: -8, scale: 1.02 }}
-          className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-white to-orange-50 p-6 shadow-2xl group border-2 border-orange-100"
+          onClick={() => setActiveTab("calendar")}
+          className="relative overflow-hidden rounded-2xl sm:rounded-3xl bg-gradient-to-br from-white to-orange-50 p-4 sm:p-6 shadow-2xl group border-2 border-orange-100 cursor-pointer touch-target"
         >
-          <div className="absolute top-0 right-0 w-32 h-32 bg-orange-100/50 rounded-full -mr-16 -mt-16 group-hover:scale-150 transition-transform duration-500" />
-          <div className="w-14 h-14 rounded-full bg-white shadow-lg flex items-center justify-center mb-4 relative z-10">
-            <Calendar className="w-7 h-7 text-[#1a2744]" />
+          <div className="absolute top-0 right-0 w-24 h-24 sm:w-32 sm:h-32 bg-orange-100/50 rounded-full -mr-12 sm:-mr-16 -mt-12 sm:-mt-16 group-hover:scale-150 transition-transform duration-500" />
+          <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-white shadow-lg flex items-center justify-center mb-3 sm:mb-4 relative z-10">
+            <Calendar className="w-6 h-6 sm:w-7 sm:h-7 text-[#1a2744]" />
           </div>
-          <p className="text-[#1a2744]/70 text-sm font-medium mb-1 relative z-10">Today's Classes</p>
-          <p className="text-4xl font-bold text-[#1a2744] mb-1 relative z-10">3</p>
+          <p className="text-[#1a2744]/70 text-xs sm:text-sm font-medium mb-1 relative z-10">Today's Classes</p>
+          <p className="text-3xl sm:text-4xl font-bold text-[#1a2744] mb-1 relative z-10">3</p>
           <div className="flex items-center gap-2 mt-2 relative z-10">
             <div className="w-2 h-2 rounded-full bg-green-500" />
             <span className="text-[#1a2744]/60 text-xs">1 completed</span>
@@ -178,7 +186,8 @@ export function StudentDashboard() {
         <motion.div
           variants={itemVariants}
           whileHover={{ y: -8, scale: 1.02 }}
-          className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-white to-blue-50 p-6 shadow-2xl group border-2 border-blue-100"
+          onClick={() => setShowNoticesModal(true)}
+          className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-white to-blue-50 p-6 shadow-2xl group border-2 border-blue-100 cursor-pointer"
         >
           <div className="absolute top-0 right-0 w-32 h-32 bg-blue-100/50 rounded-full -mr-16 -mt-16 group-hover:scale-150 transition-transform duration-500" />
           <div className="w-14 h-14 rounded-full bg-white shadow-lg flex items-center justify-center mb-4 relative z-10">
@@ -193,7 +202,8 @@ export function StudentDashboard() {
         <motion.div
           variants={itemVariants}
           whileHover={{ y: -8, scale: 1.02 }}
-          className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-white to-purple-50 p-6 shadow-2xl group border-2 border-purple-100"
+          onClick={() => setActiveTab("events")}
+          className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-white to-purple-50 p-6 shadow-2xl group border-2 border-purple-100 cursor-pointer"
         >
           <div className="absolute top-0 right-0 w-32 h-32 bg-purple-100/50 rounded-full -mr-16 -mt-16 group-hover:scale-150 transition-transform duration-500" />
           <div className="w-14 h-14 rounded-full bg-white shadow-lg flex items-center justify-center mb-4 relative z-10">
@@ -283,6 +293,82 @@ export function StudentDashboard() {
           </div>
         </motion.div>
       </motion.div>
+
+      {/* Attendance Modal */}
+      <Dialog open={showAttendanceModal} onOpenChange={setShowAttendanceModal}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Attendance Details</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4">
+            {[
+              { subject: "Data Structures", attended: 28, total: 30, percentage: 93 },
+              { subject: "Machine Learning", attended: 24, total: 28, percentage: 85 },
+              { subject: "Web Development", attended: 26, total: 30, percentage: 86 },
+              { subject: "Database Management", attended: 25, total: 30, percentage: 83 },
+            ].map((subject) => (
+              <div key={subject.subject} className="space-y-1">
+                <div className="flex justify-between text-sm">
+                  <span className="font-medium text-[#1a2744]">{subject.subject}</span>
+                  <span className={`font-bold ${subject.percentage >= 75 ? "text-green-600" : "text-red-500"}`}>
+                    {subject.percentage}%
+                  </span>
+                </div>
+                <div className="h-2 bg-gray-100 rounded-full overflow-hidden">
+                  <div
+                    className={`h-full rounded-full ${subject.percentage >= 75 ? "bg-green-500" : "bg-red-500"}`}
+                    style={{ width: `${subject.percentage}%` }}
+                  />
+                </div>
+                <div className="text-xs text-gray-500 text-right">
+                  {subject.attended}/{subject.total} classes
+                </div>
+              </div>
+            ))}
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Notices Modal */}
+      <Dialog open={showNoticesModal} onOpenChange={setShowNoticesModal}>
+        <DialogContent className="max-h-[80vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>All Notices</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4">
+            {[
+              ...notices,
+              { title: "Semester Exam Schedule", time: "2d ago", priority: "high", category: "Academic" },
+              { title: "Canteen Menu Update", time: "3d ago", priority: "low", category: "Facility" },
+            ].map((notice, idx) => (
+              <div
+                key={idx}
+                className={`p-3 rounded-lg border-l-4 ${notice.priority === "high"
+                  ? "bg-red-50 border-red-500"
+                  : notice.priority === "normal"
+                    ? "bg-blue-50 border-blue-500"
+                    : "bg-green-50 border-green-500"
+                  }`}
+              >
+                <div className="flex items-center justify-between mb-1">
+                  <span className="font-semibold text-[#1a2744] text-sm">{notice.title}</span>
+                  <span
+                    className={`text-xs px-2 py-1 rounded-full ${notice.priority === "high"
+                      ? "bg-red-100 text-red-700"
+                      : notice.priority === "normal"
+                        ? "bg-blue-100 text-blue-700"
+                        : "bg-green-100 text-green-700"
+                      }`}
+                  >
+                    {notice.category}
+                  </span>
+                </div>
+                <p className="text-xs text-[#1a2744]/60">{notice.time}</p>
+              </div>
+            ))}
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 
@@ -508,7 +594,6 @@ export function StudentDashboard() {
   const renderFees = () => {
     // Basic implementation: take the first active fee record or the most recent one
     const currentFee = studentFees.length > 0 ? studentFees[0] : null
-    const [processingPayment, setProcessingPayment] = useState(false)
 
     const handlePayNow = async () => {
       if (!currentFee) return
