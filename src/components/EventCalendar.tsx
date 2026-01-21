@@ -1,7 +1,7 @@
 "use client"
 
 import { useState, useMemo } from "react"
-import { motion } from "motion/react"
+import { motion } from "framer-motion"
 import { ChevronLeft, ChevronRight, Calendar as CalendarIcon, MapPin, Clock, Users, Filter, X, BookMarked } from "lucide-react"
 import { useEvents } from "../hooks/useRealtimeData"
 import type { Event } from "../types/firebase"

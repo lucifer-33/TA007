@@ -1,7 +1,7 @@
 "use client"
 
 import { useState } from "react"
-import { motion, AnimatePresence } from "motion/react"
+import { motion, AnimatePresence } from "framer-motion"
 import { MapPin, Users, Clock, CheckCircle, XCircle, Loader2, Search, Wifi, Zap, Projector, Wind } from "lucide-react"
 
 type SpaceStatus = "available" | "requested" | "booked"

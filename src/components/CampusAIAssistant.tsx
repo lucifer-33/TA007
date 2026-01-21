@@ -1,7 +1,7 @@
 "use client"
 
 import { useState, useRef, useEffect } from "react"
-import { motion, AnimatePresence } from "motion/react"
+import { motion, AnimatePresence } from "framer-motion"
 import { Bot, Send, Sparkles, Calendar, MapPin, Bell, User, Zap, Clock } from "lucide-react"
 
 interface Message {

@@ -1,4 +1,4 @@
-import { motion } from "motion/react"
+import { motion } from "framer-motion"
 import {
   AlertCircle,
   CheckCircle,
@@ -12,12 +12,12 @@ import {
   MessageSquare,
 } from "lucide-react"
 import { useState } from "react"
-import { useComplaints, useBonafideRequests, useNotes } from "../hooks/useRealtimeData"
+import { useComplaints, useBonafideRequests, useNotes, useUsers } from "../hooks/useRealtimeData"
 import { updateComplaint, processBonafideRequest, deleteNote, uploadNote } from "../services/realtimeService"
 import type { Complaint } from "../types/firebase"
 
 export function AdminDashboard() {
-  const [activeTab, setActiveTab] = useState<"overview" | "requests" | "notes" | "analysis" | "complaints" | "bonafide">("overview")
+  const [activeTab, setActiveTab] = useState<"overview" | "requests" | "notes" | "analysis" | "complaints" | "bonafide" | "users">("overview")
   const [showUploadModal, setShowUploadModal] = useState(false)
   const [newNote, setNewNote] = useState({ title: "", subject: "" })
   const [isUploading, setIsUploading] = useState(false) // Fake loading state
@@ -25,6 +25,8 @@ export function AdminDashboard() {
   // Fetch real-time data
   const { data: allComplaints, loading: complaintsLoading } = useComplaints()
   const { data: allBonafide, loading: bonafideLoading } = useBonafideRequests()
+  const { students, staff, loading: usersLoading } = useUsers()
+  const [userType, setUserType] = useState<"students" | "staff">("students")
 
   const [updatingComplaintId, setUpdatingComplaintId] = useState<string | null>(null)
   const [responseText, setResponseText] = useState<Record<string, string>>({})
@@ -385,6 +387,7 @@ export function AdminDashboard() {
           { id: "notes", label: "Uploaded Notes", icon: BookOpen },
           { id: "complaints", label: "Complaints", icon: MessageSquare },
           { id: "bonafide", label: "Bonafide Requests", icon: FileText },
+          { id: "users", label: "Manage Users", icon: Users },
           { id: "analysis", label: "Analytics", icon: TrendingUp },
         ].map((tab) => {
           const Icon = tab.icon
@@ -656,6 +659,74 @@ export function AdminDashboard() {
 
       {activeTab === "complaints" && renderComplaints()}
       {activeTab === "bonafide" && renderBonafideRequests()}
+
+      {/* Manage Users Tab */}
+      {activeTab === "users" && (
+        <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-6">
+          <div className="bg-white/80 backdrop-blur-sm rounded-3xl p-8 shadow-2xl">
+            <div className="flex justify-between items-center mb-6">
+              <h3 className="text-2xl font-bold text-[#1a2744]">User Database</h3>
+              <div className="flex bg-gray-100/50 p-1 rounded-xl">
+                <button
+                  onClick={() => setUserType("students")}
+                  className={`px-4 py-2 rounded-lg font-medium transition-all ${userType === "students" ? "bg-white shadow text-blue-600" : "text-gray-500 hover:text-gray-700"}`}
+                >
+                  Students
+                </button>
+                <button
+                  onClick={() => setUserType("staff")}
+                  className={`px-4 py-2 rounded-lg font-medium transition-all ${userType === "staff" ? "bg-white shadow text-blue-600" : "text-gray-500 hover:text-gray-700"}`}
+                >
+                  Faculty & Staff
+                </button>
+              </div>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full">
+                <thead>
+                  <tr className="border-b-2 border-gray-100 text-left text-sm text-gray-500">
+                    <th className="px-4 py-3">ID</th>
+                    <th className="px-4 py-3">Name</th>
+                    <th className="px-4 py-3">Department</th>
+                    {userType === "students" ? (
+                      <>
+                        <th className="px-4 py-3">Semester</th>
+                        <th className="px-4 py-3">Attendance</th>
+                      </>
+                    ) : (
+                      <th className="px-4 py-3">Role</th>
+                    )}
+                    <th className="px-4 py-3">Email</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-50">
+                  {(userType === "students" ? students : staff).map((user: any) => (
+                    <tr key={user.id} className="hover:bg-gray-50/50 transition-colors">
+                      <td className="px-4 py-3 font-mono text-sm font-medium text-gray-600">{user.id}</td>
+                      <td className="px-4 py-3 font-semibold text-[#1a2744]">{user.name}</td>
+                      <td className="px-4 py-3 text-sm text-gray-600">{user.branch || user.department}</td>
+                      {userType === "students" ? (
+                        <>
+                          <td className="px-4 py-3 text-sm text-gray-600">Sem {user.semester}</td>
+                          <td className="px-4 py-3">
+                            <span className={`px-2 py-1 rounded text-xs font-bold ${user.attendance && user.attendance >= 75 ? "bg-green-100 text-green-700" : "bg-red-100 text-red-700"}`}>
+                              {user.attendance || "N/A"}%
+                            </span>
+                          </td>
+                        </>
+                      ) : (
+                        <td className="px-4 py-3 text-sm text-gray-600">{user.role || "Faculty"}</td>
+                      )}
+                      <td className="px-4 py-3 text-sm text-blue-600 hover:underline">{user.email}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </motion.div>
+      )}
 
       {/* Analytics Tab */}
       {activeTab === "analysis" && (

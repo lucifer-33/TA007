@@ -1,6 +1,6 @@
 "use client"
 
-import { motion } from "motion/react"
+import { motion } from "framer-motion"
 import { Calendar, Upload, Users, FileText, Clock, AlertCircle, Book, Eye, CheckSquare } from "lucide-react"
 import { useState } from "react"
 import { AttendanceMarker } from "./AttendanceMarker"

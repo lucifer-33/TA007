@@ -4,7 +4,40 @@ import { createClient } from '@supabase/supabase-js';
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || '';
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY || '';
 
-export const supabase = createClient(supabaseUrl, supabaseAnonKey);
+// Create Supabase client only if credentials are provided
+// Otherwise, create a mock client that won't crash
+let supabase: any;
+if (supabaseUrl && supabaseAnonKey) {
+    supabase = createClient(supabaseUrl, supabaseAnonKey);
+} else {
+    // Mock client for development when Supabase is not configured
+    console.warn('Supabase credentials not found. Using mock client. Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in .env');
+    supabase = {
+        auth: {
+            signInWithPassword: () => Promise.resolve({ data: null, error: { message: 'Supabase not configured' } }),
+            signOut: () => Promise.resolve({ error: null }),
+            getSession: () => Promise.resolve({ data: { session: null } }),
+            getUser: () => Promise.resolve({ data: { user: null } }),
+            signUp: () => Promise.resolve({ data: null, error: { message: 'Supabase not configured' } }),
+            resetPasswordForEmail: () => Promise.resolve({ error: null }),
+            updateUser: () => Promise.resolve({ error: null }),
+            onAuthStateChange: () => ({ data: { subscription: { unsubscribe: () => { } } } }),
+        },
+        from: () => ({
+            select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: null, error: null }) }) }),
+            insert: () => Promise.resolve({ data: null, error: null }),
+            update: () => ({ eq: () => Promise.resolve({ data: null, error: null }) }),
+        }),
+        channel: () => ({
+            on: () => ({ subscribe: () => { } }),
+            subscribe: () => { },
+            unsubscribe: () => { },
+        }),
+        rpc: () => Promise.resolve({ data: null, error: null }),
+    };
+}
+
+export { supabase };
 
 // ========================================
 // USER SYNC FUNCTIONS
@@ -268,6 +301,24 @@ export async function getStudentEnrollments(studentId: string) {
     return { data, error };
 }
 
+export async function cancelEventEnrollment(eventId: string, studentId: string) {
+    const { data, error } = await supabase
+        .from('event_enrollments')
+        .delete()
+        .eq('event_id', eventId)
+        .eq('student_id', studentId);
+
+    if (!error) {
+        // Decrement enrollment count
+        // Note: rpc might fail if not defined in DB, but won't crash the app
+        await supabase.rpc('decrement_event_enrollment', {
+            event_uuid: eventId,
+        });
+    }
+
+    return { data, error };
+}
+
 // ========================================
 // BONAFIDE REQUESTS
 // ========================================
@@ -393,4 +444,28 @@ export function subscribeToEvents(callback: (payload: any) => void) {
             callback
         )
         .subscribe();
+}
+
+// ========================================
+// STUB EXPORTS FOR COMPATIBILITY
+// ========================================
+
+export async function updateComplaint(complaintId: string, updates: any) {
+    console.warn('supabaseService.updateComplaint is a stub.');
+    return { data: null, error: 'Not implemented' };
+}
+
+export async function deleteNote(noteId: string) {
+    console.warn('supabaseService.deleteNote is a stub.');
+    return { data: null, error: 'Not implemented' };
+}
+
+export async function uploadNote(note: any) {
+    console.warn('supabaseService.uploadNote is a stub.');
+    return { data: null, error: 'Not implemented' };
+}
+
+export async function deleteComplaint(complaintId: string) {
+    console.warn('supabaseService.deleteComplaint is a stub.');
+    return { data: null, error: 'Not implemented' };
 }

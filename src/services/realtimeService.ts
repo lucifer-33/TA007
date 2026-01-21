@@ -308,3 +308,25 @@ export function monitorConnectionStatus(callback: (status: 'online' | 'offline')
         window.removeEventListener('offline', handleOffline)
     }
 }
+
+// ========================================
+// RE-EXPORTS FROM SUPABASE SERVICE
+// For backward compatibility with components
+// ========================================
+
+export {
+    enrollInEvent,
+    cancelEventEnrollment,
+    submitBonafideRequest,
+    submitComplaint,
+} from './supabaseService'
+
+// Additional re-exports for stubs
+export {
+    updateComplaint,
+    processBonafideRequest,
+    deleteNote,
+    uploadNote,
+    recordPayment
+} from './realtimeServiceStubs'
+

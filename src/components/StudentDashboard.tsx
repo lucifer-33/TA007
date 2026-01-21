@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useState, useMemo } from "react"
 import { motion } from "framer-motion"
 import {
   Calendar,
@@ -19,7 +19,7 @@ import {
 } from "lucide-react"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "./ui/dialog"
 import { useAuth } from "../context/AuthContext"
-import { studentDatabase, notesDatabase, examResultsDatabase, feeDatabase } from "../data/mockDatabase"
+import { studentDatabase, notesDatabase, examResultsDatabase, feeDatabase, timetableDatabase, staffDatabase } from "../data/mockDatabase"
 import { EventCalendar } from "./EventCalendar"
 import { useEvents, useStudentEnrollments, useBonafideRequests, useStudentFees, useNotes } from "../hooks/useRealtimeData"
 import { enrollInEvent, cancelEventEnrollment, submitBonafideRequest, recordPayment } from "../services/realtimeService"
@@ -42,26 +42,58 @@ export function StudentDashboard() {
   const [showAttendanceModal, setShowAttendanceModal] = useState(false)
   const [showNoticesModal, setShowNoticesModal] = useState(false)
   const [processingPayment, setProcessingPayment] = useState(false)
+  const [feeRefreshKey, setFeeRefreshKey] = useState(0)
+
 
   const studentData = studentDatabase.find((s) => s.id === user?.collegeId)
 
-  // Fetch real-time events and enrollments
-  const { data: allEvents, loading: eventsLoading } = useEvents()
-  const { data: myEnrollments, loading: enrollmentsLoading } = useStudentEnrollments(user?.collegeId || "")
-  const { data: studentFees, loading: feesLoading } = useStudentFees(user?.collegeId || "")
-  const { data: academicNotes, loading: notesLoading } = useNotes({ department: studentData?.branch, semester: studentData?.semester })
+  // Fetch real-time events and enrollments (with fallbacks)
+  const { data: allEvents = [], loading: eventsLoading } = useEvents()
+  const { data: myEnrollments = [], loading: enrollmentsLoading } = useStudentEnrollments(user?.collegeId || "")
+  const { data: studentFees = [], loading: feesLoading } = useStudentFees(user?.collegeId || "", feeRefreshKey)
+  const { data: academicNotes = [], loading: notesLoading } = useNotes({ department: studentData?.branch, semester: studentData?.semester })
 
-  const todayClasses = [
-    { time: "09:00 AM", subject: "Data Structures", room: "Lab 301", faculty: "Prof. Achal Vighane", status: "upcoming" },
-    { time: "11:30 AM", subject: "Machine Learning", room: "CR 204", faculty: "Prof. Nilesh Panchbudhe", status: "upcoming" },
-    { time: "02:00 PM", subject: "Web Development", room: "Lab 105", faculty: "Prof. Ashish Nanotkar", status: "completed" },
-  ]
+  // Compute today's classes from timetable database
+  const todayClasses = useMemo(() => {
+    // For demo purposes, we will treat Saturday/Sunday as Monday to show data
+    // In production, use: new Date().toLocaleDateString('en-US', { weekday: 'long' })
+    const dayName = new Date().toLocaleDateString('en-US', { weekday: 'long' })
+    const isWeekend = dayName === 'Saturday' || dayName === 'Sunday'
+    const today = isWeekend ? 'Monday' : dayName
 
-  const notices = [
-    { title: "GDG Hackathon Registration Open", time: "2h ago", priority: "high", category: "Event" },
-    { title: "Library Hours Extended", time: "5h ago", priority: "normal", category: "Facility" },
-    { title: "Sports Day Schedule Released", time: "1d ago", priority: "low", category: "Sports" },
-  ]
+    const currentHour = new Date().getHours()
+
+    return timetableDatabase
+      .filter(entry => entry.day === today && entry.facultyId) // Basic filtering
+      .map(entry => {
+        // Explicitly cast entry to any if the type doesn't have these properties, 
+        // OR better yet, let's fix the type definition later. For now, accessing properties 
+        // that definitely exist in the mock data object but might not be in the inferred type.
+        const e = entry as any;
+        const endHour = parseInt(e.endTime.split(':')[0])
+        const faculty = staffDatabase.find(s => s.id === e.facultyId)
+        return {
+          time: `${e.startTime} - ${e.endTime}`,
+          subject: e.subject,
+          room: e.room || "TBA",
+          faculty: faculty ? faculty.name : "Unknown Faculty",
+          status: currentHour >= endHour ? 'completed' : 'upcoming'
+        }
+      })
+  }, [studentData])
+
+  // Use notesDatabase as notices for now, or fall back to some defaults if empty
+  const notices = notesDatabase.length > 0
+    ? notesDatabase.slice(0, 3).map(note => ({
+      title: note.title,
+      time: note.uploadDate, // In a real app this would be relative time
+      priority: "normal",
+      category: "Academic"
+    }))
+    : [
+      { title: "Exam Schedule Released", time: "2h ago", priority: "high", category: "Academic" },
+      { title: "Library Maintenance", time: "1d ago", priority: "normal", category: "Facility" },
+    ]
 
   const upcomingEvents = [
     { name: "GDG Tech Talk", date: "Jan 18", time: "10:00 AM", attendees: 120, venue: "Auditorium", enrolled: false },
@@ -109,7 +141,7 @@ export function StudentDashboard() {
 
   const itemVariants = {
     hidden: { opacity: 0, y: 20 },
-    visible: { opacity: 1, y: 0, transition: { duration: 0.5, ease: "easeOut" } },
+    visible: { opacity: 1, y: 0, transition: { duration: 0.5, ease: "easeOut" as any } },
   }
 
   // Render Overview Tab
@@ -151,11 +183,13 @@ export function StudentDashboard() {
             <TrendingUp className="w-6 h-6 sm:w-7 sm:h-7 text-[#1a2744]" />
           </div>
           <p className="text-[#1a2744]/70 text-xs sm:text-sm font-medium mb-1 relative z-10">Attendance Rate</p>
-          <p className="text-3xl sm:text-4xl font-bold text-[#1a2744] mb-2 sm:mb-3 relative z-10">87%</p>
+          <p className="text-3xl sm:text-4xl font-bold text-[#1a2744] mb-2 sm:mb-3 relative z-10">
+            {studentData?.attendance ? `${studentData.attendance}%` : '0%'}
+          </p>
           <div className="mt-3 sm:mt-4 h-2 sm:h-2.5 bg-amber-100 rounded-full overflow-hidden relative z-10">
             <motion.div
               initial={{ width: 0 }}
-              animate={{ width: "87%" }}
+              animate={{ width: `${studentData?.attendance || 0}%` }}
               transition={{ delay: 0.5, duration: 1.5, ease: "easeOut" }}
               className="h-full bg-gradient-to-r from-amber-500 to-orange-500 rounded-full shadow-lg"
             />
@@ -210,8 +244,12 @@ export function StudentDashboard() {
             <Users className="w-7 h-7 text-[#1a2744]" />
           </div>
           <p className="text-[#1a2744]/70 text-sm font-medium mb-1 relative z-10">Enrolled Events</p>
-          <p className="text-4xl font-bold text-[#1a2744] mb-1 relative z-10">2</p>
-          <p className="text-[#1a2744]/60 text-xs relative z-10">1 upcoming</p>
+          <p className="text-4xl font-bold text-[#1a2744] mb-1 relative z-10">
+            {studentData?.events?.length || 0}
+          </p>
+          <p className="text-[#1a2744]/60 text-xs relative z-10">
+            {myEnrollments.length > 0 ? `${myEnrollments.length} upcoming` : 'No upcoming events'}
+          </p>
         </motion.div>
       </motion.div>
 
@@ -593,7 +631,14 @@ export function StudentDashboard() {
   // Render Fees Tab
   const renderFees = () => {
     // Basic implementation: take the first active fee record or the most recent one
-    const currentFee = studentFees.length > 0 ? studentFees[0] : null
+    const rawFee = studentFees.length > 0 ? studentFees[0] : null
+
+    // Add calculated fields
+    const currentFee = rawFee ? {
+      ...rawFee,
+      remainingAmount: rawFee.totalFee - rawFee.paidAmount,
+      dueDate: rawFee.dueDate?.toDate ? rawFee.dueDate : { toDate: () => new Date(rawFee.dueDate) }
+    } : null
 
     const handlePayNow = async () => {
       if (!currentFee) return
@@ -611,6 +656,8 @@ export function StudentDashboard() {
           studentId: user?.collegeId || "unknown"
         })
         alert("Payment Successful! Receipt sent to email.")
+        // Trigger fee data refresh
+        setFeeRefreshKey(prev => prev + 1)
       } catch (error) {
         console.error("Payment failed:", error)
         alert("Payment failed. Please try again.")
@@ -618,6 +665,7 @@ export function StudentDashboard() {
         setProcessingPayment(false)
       }
     }
+
 
     return (
       <div className="space-y-6">
@@ -771,8 +819,8 @@ export function StudentDashboard() {
 
   // Render Events Tab
   const renderEvents = () => {
-    // Get enrolled event IDs
-    const enrolledEventIds = new Set(myEnrollments.map(e => e.eventId))
+    // Get enrolled event IDs (with fallback)
+    const enrolledEventIds = new Set((myEnrollments || []).map((e: any) => e.eventId || e.event_id))
 
     // Filter events based on user selection
     const filteredEvents = allEvents.filter(event => {

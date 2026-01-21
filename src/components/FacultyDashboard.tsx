@@ -1,4 +1,4 @@
-import { motion } from "motion/react"
+import { motion } from "framer-motion"
 import { Calendar, Upload, Users, FileText, CheckCircle, Clock, MessageSquare } from "lucide-react"
 import { useComplaints, useNotes } from "../hooks/useRealtimeData"
 import type { Complaint } from "../types/firebase"
@@ -9,8 +9,8 @@ export function FacultyDashboard() {
   const [updatingComplaintId, setUpdatingComplaintId] = useState<string | null>(null)
   const [responseText, setResponseText] = useState<{ [key: string]: string }>({})
 
-  // Fetch real-time complaints
-  const { data: allComplaints, loading: complaintsLoading } = useComplaints()
+  // Fetch real-time complaints (with fallback)
+  const { data: allComplaints = [], loading: complaintsLoading } = useComplaints()
 
   const todayClasses = [
     {
@@ -42,13 +42,13 @@ export function FacultyDashboard() {
   // Fetch real-time notes
   const { data: allNotes, loading: notesLoading } = useNotes()
 
-  // Use real notes for recent uploads
-  const recentUploads = allNotes.map(note => ({
+  // Use real notes for recent uploads (with fallback)
+  const recentUploads = (allNotes || []).map((note: any) => ({
     id: note.id,
     title: note.title,
     subject: note.subject,
     uploadedTo: note.department || "All",
-    time: note.uploadedAt ? new Date(note.uploadedAt.toDate()).toLocaleTimeString() : "Just now",
+    time: note.uploadedAt ? (note.uploadedAt.toDate ? new Date(note.uploadedAt.toDate()).toLocaleTimeString() : new Date(note.uploadedAt).toLocaleTimeString()) : "Just now",
     downloads: 0 // Placeholder as we don't track downloads yet
   })).slice(0, 3)
 

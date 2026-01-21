@@ -1,22 +1,25 @@
 "use client"
 
-import { useState, useRef } from "react"
-import { motion, AnimatePresence } from "motion/react"
+import React, { useState, useRef, Suspense } from "react"
+import { motion, AnimatePresence } from "framer-motion"
 import { AuthProvider, useAuth } from "./context/AuthContext"
 import { LoginScreen } from "./components/LoginScreen"
-import { StudentDashboard } from "./components/StudentDashboard"
-import { StaffDashboard } from "./components/StaffDashboard"
-import { AdminDashboard } from "./components/AdminDashboard"
+import { ErrorBoundary } from "./components/ErrorBoundary"
 import { StudySpaceFinder } from "./components/StudySpaceFinder"
 import { Complaints } from "./components/Complaints"
 import { FloatingAIAssistant } from "./components/FloatingAIAssistant"
 import { LogOut, LayoutDashboard, Building2, MessageSquare, ChevronDown, Menu, X } from "lucide-react"
 import { studentDatabase } from "./data/mockDatabase"
 
+// Lazy load dashboards to isolate crashes and reduce initial bundle size
+const StudentDashboard = React.lazy(() => import("./components/StudentDashboard").then(module => ({ default: module.StudentDashboard })))
+const StaffDashboard = React.lazy(() => import("./components/StaffDashboard").then(module => ({ default: module.StaffDashboard })))
+const AdminDashboard = React.lazy(() => import("./components/AdminDashboard").then(module => ({ default: module.AdminDashboard })))
+
 type ViewType = "dashboard" | "spaces" | "complaints"
 
 function AppContent() {
-  const { isLoggedIn, user, logout } = useAuth()
+  const { isLoggedIn, user, logout, loading } = useAuth()
   const [currentView, setCurrentView] = useState<ViewType>("dashboard")
   const [showUserMenu, setShowUserMenu] = useState(false)
   const [showMobileMenu, setShowMobileMenu] = useState(false)
@@ -41,9 +44,25 @@ function AppContent() {
           { id: "complaints" as ViewType, label: "Complaints", icon: MessageSquare },
         ]
 
+  if (loading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-gray-50">
+        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-orange-500"></div>
+        <span className="ml-3 text-gray-600">Initializing App...</span>
+      </div>
+    )
+  }
+
   if (!isLoggedIn || !user) {
     return <LoginScreen />
   }
+
+  const LoadingFallback = () => (
+    <div className="flex flex-col items-center justify-center p-12">
+      <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-orange-500 mb-4"></div>
+      <p className="text-gray-600 font-medium">Loading Dashboard...</p>
+    </div>
+  )
 
   const renderDashboard = () => {
     if (currentView !== "dashboard") {
@@ -63,43 +82,65 @@ function AppContent() {
       }
     }
 
-    switch (user.role) {
-      case "admin":
-        return <AdminDashboard />
-      case "staff":
-        return <StaffDashboard />
-      case "student":
-      default:
-        return <StudentDashboard />
-    }
+    return (
+      <Suspense fallback={<LoadingFallback />}>
+        {user.role === 'admin' && (
+          <ErrorBoundary key="admin" fallback={<div className="p-8 text-center text-red-600">Failed to load Admin Dashboard. Please reload.</div>}>
+            <AdminDashboard />
+          </ErrorBoundary>
+        )}
+        {user.role === 'staff' && (
+          <ErrorBoundary key="staff" fallback={<div className="p-8 text-center text-red-600">Failed to load Staff Dashboard. Please reload.</div>}>
+            <StaffDashboard />
+          </ErrorBoundary>
+        )}
+        {/* Default to Student if role is student or unknown (fallback safety) */}
+        {(user.role === 'student' || (user.role !== 'admin' && user.role !== 'staff')) && (
+          <ErrorBoundary key="student" fallback={<div className="p-8 text-center text-red-600">Failed to load Student Dashboard. Please reload.</div>}>
+            <StudentDashboard />
+          </ErrorBoundary>
+        )}
+      </Suspense>
+    )
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-orange-400 via-amber-500 to-blue-500">
+    <div style={{ minHeight: '100vh', background: 'linear-gradient(to bottom right, #fb923c, #f59e0b, #3b82f6)' }}>
       {/* Navigation Header */}
       <motion.nav
         initial={{ y: -100 }}
         animate={{ y: 0 }}
-        className="fixed top-0 left-0 right-0 z-50 backdrop-blur-xl bg-cream/80 border-b border-amber-200/60 shadow-lg"
+        style={{
+          position: 'fixed',
+          top: 0,
+          left: 0,
+          right: 0,
+          zIndex: 50,
+          background: 'rgba(254, 249, 243, 0.8)',
+          backdropFilter: 'blur(12px)',
+          borderBottom: '1px solid rgba(253, 230, 138, 0.6)',
+          boxShadow: '0 10px 15px -3px rgba(0, 0, 0, 0.1)'
+        }}
       >
-        <div className="max-w-7xl mx-auto px-3 sm:px-4 lg:px-8">
-          <div className="flex items-center justify-between h-16 sm:h-20">
-            {/* Logo - Responsive */}
-            <motion.div whileHover={{ scale: 1.02 }} className="flex items-center gap-2 sm:gap-3">
-              <img src="/logo-new.png" alt="Campus Chaos" className="w-10 h-10 sm:w-12 sm:h-12 object-contain rounded-lg" />
-              <div className="hidden sm:block">
-                <h1 className="text-base sm:text-xl font-bold text-[#1a2744]">Campus Chaos Coordinator</h1>
-                <p className="text-xs text-[#1a2744]/70 font-medium">The Campus Brain</p>
-              </div>
-              <div className="sm:hidden">
-                <h1 className="text-sm font-bold text-[#1a2744]">C³</h1>
+        <div style={{ maxWidth: '1280px', margin: '0 auto', padding: '0 1rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', height: '4rem' }}>
+            {/* Logo */}
+            <motion.div
+              whileHover={{ scale: 1.02 }}
+              onClick={() => setCurrentView("dashboard")}
+              style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', cursor: 'pointer' }}
+            >
+              <img src="/logo-new.png" alt="Campus Chaos" style={{ width: '3rem', height: '3rem', objectFit: 'contain', borderRadius: '0.5rem' }} />
+              <div>
+                <h1 style={{ fontSize: '1.25rem', fontWeight: 'bold', color: '#1a2744', margin: 0 }}>Campus Chaos Coordinator</h1>
+                <p style={{ fontSize: '0.75rem', color: '#1a2744', opacity: 0.7, fontWeight: 500, margin: 0 }}>The Campus Brain</p>
               </div>
             </motion.div>
 
             {/* Desktop Navigation */}
-            <div className="hidden md:flex items-center gap-3 lg:gap-4">
+            <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
               {/* Navigation Items */}
-              <div className="flex items-center gap-1.5 lg:gap-2">
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                 {navItems.map((item) => {
                   const Icon = item.icon
                   const isActive = currentView === item.id
@@ -109,35 +150,52 @@ function AppContent() {
                       onClick={() => setCurrentView(item.id)}
                       whileHover={{ scale: 1.05 }}
                       whileTap={{ scale: 0.95 }}
-                      className={`relative px-3 lg:px-4 py-2 lg:py-2.5 rounded-lg lg:rounded-xl transition-all flex items-center gap-1.5 lg:gap-2 ${isActive ? "text-white shadow-lg" : "text-[#1a2744] hover:bg-amber-100/60"
-                        }`}
+                      style={{
+                        position: 'relative',
+                        padding: '0.75rem 1rem',
+                        borderRadius: '0.5rem',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '0.5rem',
+                        background: isActive ? 'linear-gradient(to right, #f59e0b, #dc2626)' : 'transparent',
+                        color: isActive ? 'white' : '#1a2744',
+                        border: 'none',
+                        cursor: 'pointer',
+                        fontSize: '0.875rem',
+                        fontWeight: 600,
+                        transition: 'all 0.2s'
+                      }}
                     >
-                      {isActive && (
-                        <motion.div
-                          layoutId="navBackground"
-                          className="absolute inset-0 bg-gradient-to-r from-amber-500 to-orange-600 rounded-lg lg:rounded-xl -z-10"
-                        />
-                      )}
-                      <Icon className="w-3.5 h-3.5 lg:w-4 lg:h-4" />
-                      <span className="text-xs lg:text-sm font-semibold">{item.label}</span>
+                      <Icon style={{ width: '1rem', height: '1rem' }} />
+                      <span>{item.label}</span>
                     </motion.button>
                   )
                 })}
               </div>
 
               {/* User Menu */}
-              <div className="relative" ref={userMenuRef}>
+              <div style={{ position: 'relative' }} ref={userMenuRef}>
                 <motion.button
                   whileHover={{ scale: 1.05 }}
                   whileTap={{ scale: 0.95 }}
                   onClick={() => setShowUserMenu(!showUserMenu)}
-                  className="flex items-center gap-2 px-3 lg:px-4 py-2 lg:py-2.5 rounded-lg lg:rounded-xl bg-white/20 hover:bg-white/30 transition-all text-[#1a2744]"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.5rem',
+                    padding: '0.75rem 1rem',
+                    borderRadius: '0.5rem',
+                    background: 'rgba(255, 255, 255, 0.2)',
+                    color: '#1a2744',
+                    border: 'none',
+                    cursor: 'pointer'
+                  }}
                 >
                   <div>
-                    <p className="text-xs lg:text-sm font-bold">{user?.name || user?.collegeId}</p>
-                    <p className="text-xs text-[#1a2744]/70 capitalize">{user?.role}</p>
+                    <p style={{ fontSize: '0.875rem', fontWeight: 'bold', margin: 0 }}>{user?.name || user?.collegeId}</p>
+                    <p style={{ fontSize: '0.75rem', color: '#1a2744', opacity: 0.7, margin: 0, textTransform: 'capitalize' }}>{user?.role}</p>
                   </div>
-                  <ChevronDown className="w-3.5 h-3.5 lg:w-4 lg:h-4" />
+                  <ChevronDown style={{ width: '1rem', height: '1rem' }} />
                 </motion.button>
 
                 {/* User Dropdown Menu */}
@@ -145,94 +203,53 @@ function AppContent() {
                   <motion.div
                     initial={{ opacity: 0, y: -10 }}
                     animate={{ opacity: 1, y: 0 }}
-                    className="absolute right-0 mt-2 w-48 bg-white rounded-xl shadow-xl z-50 overflow-hidden"
+                    style={{
+                      position: 'absolute',
+                      right: 0,
+                      top: '100%',
+                      marginTop: '0.5rem',
+                      width: '12rem',
+                      background: 'white',
+                      borderRadius: '0.75rem',
+                      boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)',
+                      zIndex: 50,
+                      overflow: 'hidden'
+                    }}
                   >
-                    <div className="p-4 border-b border-gray-200">
-                      <p className="font-bold text-[#1a2744]">{user?.name}</p>
-                      <p className="text-xs text-gray-600">{user?.email}</p>
-                      <p className="text-xs text-gray-500 mt-1">ID: {user?.collegeId}</p>
+                    <div style={{ padding: '1rem', borderBottom: '1px solid #e5e7eb' }}>
+                      <p style={{ fontWeight: 'bold', color: '#1a2744', margin: 0 }}>{user?.name}</p>
+                      <p style={{ fontSize: '0.75rem', color: '#6b7280', margin: 0 }}>{user?.email}</p>
+                      <p style={{ fontSize: '0.75rem', color: '#6b7280', marginTop: '0.25rem', margin: 0 }}>ID: {user?.collegeId}</p>
                     </div>
                     <button
                       onClick={handleLogout}
-                      className="w-full px-4 py-3 text-left flex items-center gap-2 hover:bg-red-50 text-red-600 font-semibold transition-all"
+                      style={{
+                        width: '100%',
+                        padding: '0.75rem 1rem',
+                        textAlign: 'left',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '0.5rem',
+                        background: '#fef2f2',
+                        color: '#dc2626',
+                        fontWeight: 600,
+                        border: 'none',
+                        cursor: 'pointer'
+                      }}
                     >
-                      <LogOut className="w-4 h-4" />
+                      <LogOut style={{ width: '1rem', height: '1rem' }} />
                       Logout
                     </button>
                   </motion.div>
                 )}
               </div>
             </div>
-
-            {/* Mobile Menu Button */}
-            <div className="md:hidden flex items-center gap-2">
-              <motion.button
-                whileTap={{ scale: 0.95 }}
-                onClick={() => setShowMobileMenu(!showMobileMenu)}
-                className="p-2 rounded-lg bg-white/20 hover:bg-white/30 transition-all text-[#1a2744]"
-              >
-                {showMobileMenu ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
-              </motion.button>
-            </div>
           </div>
-
-          {/* Mobile Menu Dropdown */}
-          <AnimatePresence>
-            {showMobileMenu && (
-              <motion.div
-                initial={{ opacity: 0, height: 0 }}
-                animate={{ opacity: 1, height: "auto" }}
-                exit={{ opacity: 0, height: 0 }}
-                className="md:hidden border-t border-amber-200/60 py-3"
-              >
-                {/* Mobile Navigation Items */}
-                <div className="space-y-1 mb-3">
-                  {navItems.map((item) => {
-                    const Icon = item.icon
-                    const isActive = currentView === item.id
-                    return (
-                      <button
-                        key={item.id}
-                        onClick={() => {
-                          setCurrentView(item.id)
-                          setShowMobileMenu(false)
-                        }}
-                        className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all ${isActive ? "bg-gradient-to-r from-amber-500 to-orange-600 text-white shadow-lg" : "text-[#1a2744] hover:bg-amber-100/60"
-                          }`}
-                      >
-                        <Icon className="w-4 h-4" />
-                        <span className="text-sm font-semibold">{item.label}</span>
-                      </button>
-                    )
-                  })}
-                </div>
-
-                {/* Mobile User Info & Logout */}
-                <div className="pt-3 border-t border-amber-200/60">
-                  <div className="px-3 py-2 mb-2">
-                    <p className="text-sm font-bold text-[#1a2744]">{user?.name || user?.collegeId}</p>
-                    <p className="text-xs text-[#1a2744]/70 capitalize">{user?.role}</p>
-                    <p className="text-xs text-[#1a2744]/60 mt-1">ID: {user?.collegeId}</p>
-                  </div>
-                  <button
-                    onClick={() => {
-                      handleLogout()
-                      setShowMobileMenu(false)
-                    }}
-                    className="w-full flex items-center gap-2 px-3 py-2.5 rounded-lg bg-red-50 text-red-600 hover:bg-red-100 font-semibold transition-all"
-                  >
-                    <LogOut className="w-4 h-4" />
-                    Logout
-                  </button>
-                </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
         </div>
       </motion.nav>
 
       {/* Main Content */}
-      <div className="pt-20 sm:pt-28 pb-6 sm:pb-8 px-3 sm:px-4 lg:px-8 max-w-7xl mx-auto">
+      <div style={{ paddingTop: '5rem', paddingBottom: '2rem', paddingLeft: '1rem', paddingRight: '1rem', maxWidth: '1280px', margin: '0 auto' }}>
         <AnimatePresence mode="wait">
           <motion.div
             key={currentView}
@@ -259,8 +276,10 @@ function AppContent() {
 
 export default function App() {
   return (
-    <AuthProvider>
-      <AppContent />
-    </AuthProvider>
+    <ErrorBoundary>
+      <AuthProvider>
+        <AppContent />
+      </AuthProvider>
+    </ErrorBoundary>
   )
 }
