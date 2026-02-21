@@ -1,0 +1,33 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // PDF Notes - Uploaded by Faculty, readable by all
+    match /notes/{fileName} {
+      allow read: if true;
+      allow write: if isAuthenticated(); // Refine to faculty only in production if possible
+    }
+    
+    // Payment Receipts - Uploaded by Students
+    match /receipts/{fileName} {
+      allow read: if isAuthenticated();
+      allow write: if isAuthenticated();
+    }
+    
+    // User Profile Photos
+    match /users/{userId}/{fileName} {
+      allow read: if true;
+      allow write: if isAuthenticated() && request.auth.uid == userId;
+    }
+    
+    // Default deny
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}
