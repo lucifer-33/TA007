@@ -1,413 +1,310 @@
-import {
-    collection,
-    doc,
-    addDoc,
-    updateDoc,
-    deleteDoc,
-    getDoc,
-    getDocs,
-    query,
-    where,
-    orderBy,
-    Timestamp,
-    increment,
-    writeBatch,
-} from "firebase/firestore"
-import { db } from "../config/firebase"
-import type {
-    Complaint,
-    Note,
-    Event,
-    EventEnrollment,
-    Fee,
-    Payment,
-    Result,
-    Notice,
-    BonafideRequest,
-} from "../types/firebase"
+/**
+ * Real-time Service using Supabase Realtime
+ * Provides real-time data synchronization across all users
+ */
 
-// ============================================
-// COLLECTION NAMES
-// ============================================
-export const COLLECTIONS = {
-    COMPLAINTS: "complaints",
-    NOTES: "notes",
-    EVENTS: "events",
-    EVENT_ENROLLMENTS: "event_enrollments",
-    FEES: "fees",
-    PAYMENTS: "payments",
-    RESULTS: "results",
-    NOTICES: "notices",
-    BONAFIDE_REQUESTS: "bonafide_requests",
-    USERS: "users",
-    ATTENDANCE: "attendance",
-    ATTENDANCE_ANALYTICS: "attendance_analytics",
-} as const
+import { supabase } from './supabaseService'
+import { Logger } from '../utils/logger'
+import { ErrorHandler } from '../utils/errorHandler'
+import type { RealtimeChannel } from '@supabase/supabase-js'
 
-// ============================================
-// COMPLAINTS SERVICE
-// ============================================
+// ========================================
+// TYPES
+// ========================================
 
-export async function submitComplaint(complaint: Omit<Complaint, "id" | "submittedAt" | "updatedAt">) {
-    try {
-        const docRef = await addDoc(collection(db, COLLECTIONS.COMPLAINTS), {
-            ...complaint,
-            submittedAt: Timestamp.now(),
-            updatedAt: Timestamp.now(),
-        })
-        return docRef.id
-    } catch (error) {
-        console.error("Error submitting complaint:", error)
-        throw error
-    }
+export interface RealtimeSubscription {
+    channel: RealtimeChannel
+    unsubscribe: () => void
 }
 
-export async function updateComplaint(id: string, updates: Partial<Complaint>) {
-    try {
-        await updateDoc(doc(db, COLLECTIONS.COMPLAINTS, id), {
-            ...updates,
-            updatedAt: Timestamp.now(),
-        })
-    } catch (error) {
-        console.error("Error updating complaint:", error)
-        throw error
+type RealtimeCallback = (payload: any) => void
+
+// ========================================
+// SUBSCRIPTION MANAGEMENT
+// ========================================
+
+const activeSubscriptions = new Map<string, RealtimeChannel>()
+
+/**
+ * Subscribe to changes on a specific table
+ */
+export function subscribeToTable(
+    tableName: string,
+    callback: RealtimeCallback,
+    filter?: { column: string; value: any }
+): RealtimeSubscription {
+    const channelName = filter
+        ? `${tableName}_${filter.column}_${filter.value}`
+        : tableName
+
+    // Check if subscription already exists
+    if (activeSubscriptions.has(channelName)) {
+        Logger.warn(`Subscription already exists for ${channelName}`, undefined, 'Realtime')
+        const existing = activeSubscriptions.get(channelName)!
+        return {
+            channel: existing,
+            unsubscribe: () => unsubscribeFromChannel(channelName),
+        }
     }
-}
 
-export async function deleteComplaint(id: string) {
     try {
-        await deleteDoc(doc(db, COLLECTIONS.COMPLAINTS, id))
-    } catch (error) {
-        console.error("Error deleting complaint:", error)
-        throw error
-    }
-}
+        let channel = supabase.channel(channelName)
 
-// ============================================
-// NOTES SERVICE
-// ============================================
-
-export async function uploadNote(note: Omit<Note, "id" | "uploadedAt" | "downloads" | "views">) {
-    try {
-        const docRef = await addDoc(collection(db, COLLECTIONS.NOTES), {
-            ...note,
-            uploadedAt: Timestamp.now(),
-            downloads: 0,
-            views: 0,
-        })
-        return docRef.id
-    } catch (error) {
-        console.error("Error uploading note:", error)
-        throw error
-    }
-}
-
-export async function approveNote(noteId: string, adminId: string, status: "approved" | "rejected") {
-    try {
-        await updateDoc(doc(db, COLLECTIONS.NOTES, noteId), {
-            approvalStatus: status,
-            approvedBy: adminId,
-            approvedAt: Timestamp.now(),
-        })
-    } catch (error) {
-        console.error("Error approving note:", error)
-        throw error
-    }
-}
-
-export async function incrementNoteDownloads(noteId: string) {
-    try {
-        await updateDoc(doc(db, COLLECTIONS.NOTES, noteId), {
-            downloads: increment(1),
-        })
-    } catch (error) {
-        console.error("Error incrementing downloads:", error)
-    }
-}
-
-export async function incrementNoteViews(noteId: string) {
-    try {
-        await updateDoc(doc(db, COLLECTIONS.NOTES, noteId), {
-            views: increment(1),
-        })
-    } catch (error) {
-        console.error("Error incrementing views:", error)
-    }
-}
-
-export async function deleteNote(noteId: string) {
-    try {
-        await deleteDoc(doc(db, COLLECTIONS.NOTES, noteId))
-    } catch (error) {
-        console.error("Error deleting note:", error)
-        throw error
-    }
-}
-
-// ============================================
-// EVENTS SERVICE
-// ============================================
-
-export async function createEvent(event: Omit<Event, "id" | "createdAt" | "registered">) {
-    try {
-        const docRef = await addDoc(collection(db, COLLECTIONS.EVENTS), {
-            ...event,
-            createdAt: Timestamp.now(),
-            registered: 0,
-        })
-        return docRef.id
-    } catch (error) {
-        console.error("Error creating event:", error)
-        throw error
-    }
-}
-
-export async function updateEvent(eventId: string, updates: Partial<Event>) {
-    try {
-        await updateDoc(doc(db, COLLECTIONS.EVENTS, eventId), updates)
-    } catch (error) {
-        console.error("Error updating event:", error)
-        throw error
-    }
-}
-
-export async function enrollInEvent(enrollment: Omit<EventEnrollment, "id" | "enrolledAt">) {
-    try {
-        const batch = writeBatch(db)
-
-        // Add enrollment
-        const enrollmentRef = doc(collection(db, COLLECTIONS.EVENT_ENROLLMENTS))
-        batch.set(enrollmentRef, {
-            ...enrollment,
-            enrolledAt: Timestamp.now(),
-        })
-
-        // Increment event registered count
-        const eventRef = doc(db, COLLECTIONS.EVENTS, enrollment.eventId)
-        batch.update(eventRef, {
-            registered: increment(1),
-        })
-
-        await batch.commit()
-        return enrollmentRef.id
-    } catch (error) {
-        console.error("Error enrolling in event:", error)
-        throw error
-    }
-}
-
-export async function cancelEventEnrollment(enrollmentId: string, eventId: string, reason?: string) {
-    try {
-        const batch = writeBatch(db)
-
-        // Update enrollment status
-        const enrollmentRef = doc(db, COLLECTIONS.EVENT_ENROLLMENTS, enrollmentId)
-        batch.update(enrollmentRef, {
-            status: "cancelled",
-            cancelledAt: Timestamp.now(),
-            cancellationReason: reason || "",
-        })
-
-        // Decrement event registered count
-        const eventRef = doc(db, COLLECTIONS.EVENTS, eventId)
-        batch.update(eventRef, {
-            registered: increment(-1),
-        })
-
-        await batch.commit()
-    } catch (error) {
-        console.error("Error cancelling enrollment:", error)
-        throw error
-    }
-}
-
-// ============================================
-// BONAFIDE SERVICE
-// ============================================
-
-export async function submitBonafideRequest(request: Omit<BonafideRequest, "id" | "requestedAt" | "status">) {
-    try {
-        const docRef = await addDoc(collection(db, COLLECTIONS.BONAFIDE_REQUESTS), {
-            ...request,
-            status: "pending",
-            requestedAt: Timestamp.now(),
-        })
-        return docRef.id
-    } catch (error) {
-        console.error("Error submitting bonafide request:", error)
-        throw error
-    }
-}
-
-export async function processBonafideRequest(
-    requestId: string,
-    adminId: string,
-    status: "approved" | "rejected",
-    documentUrl?: string,
-    remarks?: string
-) {
-    try {
-        await updateDoc(doc(db, COLLECTIONS.BONAFIDE_REQUESTS, requestId), {
-            status,
-            processedAt: Timestamp.now(),
-            processedBy: adminId,
-            documentUrl: documentUrl || null,
-            remarks: remarks || "",
-        })
-    } catch (error) {
-        console.error("Error processing bonafide request:", error)
-        throw error
-    }
-}
-
-// ============================================
-// FEE SERVICE
-// ============================================
-
-export async function createFeeRecord(fee: Omit<Fee, "id" | "lastUpdated">) {
-    try {
-        const feeId = `${fee.studentId}_${fee.semester}`
-        await updateDoc(doc(db, COLLECTIONS.FEES, feeId), {
-            ...fee,
-            lastUpdated: Timestamp.now(),
-        })
-        return feeId
-    } catch (error) {
-        // Document doesn't exist, create it
-        const feeId = `${fee.studentId}_${fee.semester}`
-        await addDoc(collection(db, COLLECTIONS.FEES), {
-            ...fee,
-            id: feeId,
-            lastUpdated: Timestamp.now(),
-        })
-        return feeId
-    }
-}
-
-export async function recordPayment(payment: Omit<Payment, "id" | "paidAt">) {
-    try {
-        const batch = writeBatch(db)
-
-        // Add payment record
-        const paymentRef = doc(collection(db, COLLECTIONS.PAYMENTS))
-        batch.set(paymentRef, {
-            ...payment,
-            paidAt: Timestamp.now(),
-        })
-
-        // Update fee record
-        const feeRef = doc(db, COLLECTIONS.FEES, payment.feeId)
-        batch.update(feeRef, {
-            paidAmount: increment(payment.amount),
-            remainingAmount: increment(-payment.amount),
-            lastUpdated: Timestamp.now(),
-        })
-
-        await batch.commit()
-        return paymentRef.id
-    } catch (error) {
-        console.error("Error recording payment:", error)
-        throw error
-    }
-}
-
-// ============================================
-// RESULTS SERVICE
-// ============================================
-
-export async function publishResult(result: Omit<Result, "id" | "publishedAt" | "percentage">) {
-    try {
-        const percentage = (result.marks / result.maxMarks) * 100
-
-        const docRef = await addDoc(collection(db, COLLECTIONS.RESULTS), {
-            ...result,
-            percentage,
-            publishedAt: Timestamp.now(),
-        })
-        return docRef.id
-    } catch (error) {
-        console.error("Error publishing result:", error)
-        throw error
-    }
-}
-
-export async function updateResult(resultId: string, updates: Partial<Result>) {
-    try {
-        // Recalculate percentage if marks changed
-        if (updates.marks !== undefined || updates.maxMarks !== undefined) {
-            const resultDoc = await getDoc(doc(db, COLLECTIONS.RESULTS, resultId))
-            const currentData = resultDoc.data()
-            const marks = updates.marks ?? currentData?.marks ?? 0
-            const maxMarks = updates.maxMarks ?? currentData?.maxMarks ?? 100
-            updates.percentage = (marks / maxMarks) * 100
+        const changeConfig: any = {
+            event: '*',
+            schema: 'public',
+            table: tableName,
         }
 
-        await updateDoc(doc(db, COLLECTIONS.RESULTS, resultId), updates)
-    } catch (error) {
-        console.error("Error updating result:", error)
-        throw error
-    }
-}
+        if (filter) {
+            changeConfig.filter = `${filter.column}=eq.${filter.value}`
+        }
 
-// ============================================
-// NOTICES SERVICE
-// ============================================
-
-export async function postNotice(notice: Omit<Notice, "id" | "postedAt" | "views" | "isPinned">) {
-    try {
-        const docRef = await addDoc(collection(db, COLLECTIONS.NOTICES), {
-            ...notice,
-            postedAt: Timestamp.now(),
-            views: 0,
-            isPinned: false,
+        channel = channel.on('postgres_changes', changeConfig, (payload) => {
+            Logger.debug(`Realtime update on ${tableName}`, payload, 'Realtime')
+            callback(payload)
         })
-        return docRef.id
-    } catch (error) {
-        console.error("Error posting notice:", error)
-        throw error
-    }
-}
 
-export async function toggleNoticePin(noticeId: string, isPinned: boolean) {
-    try {
-        await updateDoc(doc(db, COLLECTIONS.NOTICES, noticeId), {
-            isPinned,
+        channel.subscribe((status) => {
+            if (status === 'SUBSCRIBED') {
+                Logger.info(`Subscribed to ${channelName}`, undefined, 'Realtime')
+            } else if (status === 'CHANNEL_ERROR') {
+                Logger.error(`Error subscribing to ${channelName}`, undefined, 'Realtime')
+            }
         })
+
+        activeSubscriptions.set(channelName, channel)
+
+        return {
+            channel,
+            unsubscribe: () => unsubscribeFromChannel(channelName),
+        }
     } catch (error) {
-        console.error("Error toggling notice pin:", error)
+        const appError = ErrorHandler.handle(error, 'Realtime Subscribe')
+        Logger.error('Subscription error', appError, 'Realtime')
         throw error
     }
 }
 
-export async function incrementNoticeViews(noticeId: string) {
-    try {
-        await updateDoc(doc(db, COLLECTIONS.NOTICES, noticeId), {
-            views: increment(1),
-        })
-    } catch (error) {
-        console.error("Error incrementing notice views:", error)
+/**
+ * Unsubscribe from a channel
+ */
+function unsubscribeFromChannel(channelName: string) {
+    const channel = activeSubscriptions.get(channelName)
+    if (channel) {
+        channel.unsubscribe()
+        activeSubscriptions.delete(channelName)
+        Logger.info(`Unsubscribed from ${channelName}`, undefined, 'Realtime')
     }
 }
 
-export async function deleteNotice(noticeId: string) {
-    try {
-        await deleteDoc(doc(db, COLLECTIONS.NOTICES, noticeId))
-    } catch (error) {
-        console.error("Error deleting notice:", error)
-        throw error
+/**
+ * Unsubscribe from all active channels
+ */
+export function unsubscribeAll() {
+    activeSubscriptions.forEach((channel, name) => {
+        channel.unsubscribe()
+        Logger.info(`Unsubscribed from ${name}`, undefined, 'Realtime')
+    })
+    activeSubscriptions.clear()
+}
+
+// ========================================
+// SPECIFIC SUBSCRIPTIONS
+// ========================================
+
+/**
+ * Subscribe to complaints for a student
+ */
+export function subscribeToStudentComplaints(
+    studentId: string,
+    callback: RealtimeCallback
+): RealtimeSubscription {
+    return subscribeToTable('complaints', callback, { column: 'student_id', value: studentId })
+}
+
+/**
+ * Subscribe to all complaints (for staff/admin)
+ */
+export function subscribeToAllComplaints(
+    callback: RealtimeCallback,
+    department?: string
+): RealtimeSubscription {
+    if (department) {
+        return subscribeToTable('complaints', callback, { column: 'department', value: department })
+    }
+    return subscribeToTable('complaints', callback)
+}
+
+/**
+ * Subscribe to events
+ */
+export function subscribeToEvents(callback: RealtimeCallback): RealtimeSubscription {
+    return subscribeToTable('events', callback)
+}
+
+/**
+ * Subscribe to student event enrollments
+ */
+export function subscribeToStudentEnrollments(
+    studentId: string,
+    callback: RealtimeCallback
+): RealtimeSubscription {
+    return subscribeToTable('event_enrollments', callback, { column: 'student_id', value: studentId })
+}
+
+/**
+ * Subscribe to academic notes for a department/semester
+ */
+export function subscribeToAcademicNotes(
+    callback: RealtimeCallback,
+    filters?: { department?: string; semester?: number }
+): RealtimeSubscription {
+    if (filters?.department) {
+        return subscribeToTable('academic_notes', callback, { column: 'department', value: filters.department })
+    }
+    return subscribeToTable('academic_notes', callback)
+}
+
+/**
+ * Subscribe to student fees
+ */
+export function subscribeToStudentFees(
+    studentId: string,
+    callback: RealtimeCallback
+): RealtimeSubscription {
+    return subscribeToTable('fees', callback, { column: 'student_id', value: studentId })
+}
+
+/**
+ * Subscribe to student attendance
+ */
+export function subscribeToStudentAttendance(
+    studentId: string,
+    callback: RealtimeCallback
+): RealtimeSubscription {
+    return subscribeToTable('attendance', callback, { column: 'student_id', value: studentId })
+}
+
+/**
+ * Subscribe to bonafide requests
+ */
+export function subscribeToBonafideRequests(
+    callback: RealtimeCallback,
+    studentId?: string
+): RealtimeSubscription {
+    if (studentId) {
+        return subscribeToTable('bonafide_requests', callback, { column: 'student_id', value: studentId })
+    }
+    return subscribeToTable('bonafide_requests', callback)
+}
+
+/**
+ * Subscribe to study room availability
+ */
+export function subscribeToStudyRooms(callback: RealtimeCallback): RealtimeSubscription {
+    return subscribeToTable('study_rooms', callback)
+}
+
+// ========================================
+// PRESENCE (For online users tracking)
+// ========================================
+
+/**
+ * Track user presence
+ */
+export function trackUserPresence(userId: string, userMeta: any) {
+    const channel = supabase.channel('online-users', {
+        config: {
+            presence: {
+                key: userId,
+            },
+        },
+    })
+
+    channel.on('presence', { event: 'sync' }, () => {
+        const state = channel.presenceState()
+        Logger.debug('User presence state', state, 'Presence')
+    })
+
+    channel.subscribe(async (status) => {
+        if (status === 'SUBSCRIBED') {
+            await channel.track(userMeta)
+            Logger.info('Tracking user presence', userMeta, 'Presence')
+        }
+    })
+
+    return {
+        channel,
+        untrack: async () => {
+            await channel.untrack()
+            await channel.unsubscribe()
+            Logger.info('Stopped tracking presence', undefined, 'Presence')
+        },
     }
 }
 
-// ============================================
-// UTILITY FUNCTIONS
-// ============================================
+// ========================================
+// BROADCAST (For custom events)
+// ========================================
 
-export async function checkDocumentExists(collectionName: string, docId: string): Promise<boolean> {
-    try {
-        const docSnap = await getDoc(doc(db, collectionName, docId))
-        return docSnap.exists()
-    } catch (error) {
-        console.error("Error checking document existence:", error)
-        return false
+/**
+ * Create a broadcast channel for custom events
+ */
+export function createBroadcastChannel(channelName: string) {
+    const channel = supabase.channel(channelName)
+
+    return {
+        channel,
+        broadcast: (event: string, payload: any) => {
+            channel.send({
+                type: 'broadcast',
+                event,
+                payload,
+            })
+            Logger.debug(`Broadcasting ${event}`, payload, 'Broadcast')
+        },
+        onBroadcast: (event: string, callback: (payload: any) => void) => {
+            channel.on('broadcast', { event }, (payload) => {
+                Logger.debug(`Received broadcast ${event}`, payload, 'Broadcast')
+                callback(payload.payload)
+            })
+        },
+        subscribe: () => {
+            channel.subscribe()
+        },
+        unsubscribe: () => {
+            channel.unsubscribe()
+        },
+    }
+}
+
+// ========================================
+// CONNECTION STATUS
+// ========================================
+
+/**
+ * Monitor connection status
+ */
+export function monitorConnectionStatus(callback: (status: 'online' | 'offline') => void) {
+    const handleOnline = () => {
+        Logger.info('Connection online', undefined, 'Realtime')
+        callback('online')
+    }
+
+    const handleOffline = () => {
+        Logger.warn('Connection offline', undefined, 'Realtime')
+        callback('offline')
+    }
+
+    window.addEventListener('online', handleOnline)
+    window.addEventListener('offline', handleOffline)
+
+    // Check initial status
+    callback(navigator.onLine ? 'online' : 'offline')
+
+    return () => {
+        window.removeEventListener('online', handleOnline)
+        window.removeEventListener('offline', handleOffline)
     }
 }

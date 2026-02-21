@@ -3,7 +3,6 @@
 import { motion, AnimatePresence } from "motion/react"
 import { useState, useEffect } from "react"
 import { Check, X, Clock, Search, Save, Download, Calendar, Users, TrendingUp } from "lucide-react"
-import { Timestamp } from "firebase/firestore"
 import {
     markAttendance,
     updateAttendanceRecord,
@@ -53,7 +52,7 @@ export function AttendanceMarker({ classInfo, onClose, existingRecord }: Attenda
                         studentId: s.id,
                         studentName: s.name,
                         status: existingStudent?.status || ("absent" as const),
-                        markedAt: existingStudent?.markedAt || Timestamp.now(),
+                        markedAt: existingStudent?.markedAt || new Date(),
                         remarks: existingStudent?.remarks || "",
                     }
                 })
@@ -72,7 +71,7 @@ export function AttendanceMarker({ classInfo, onClose, existingRecord }: Attenda
         setStudents((prev) =>
             prev.map((s) =>
                 s.studentId === studentId
-                    ? { ...s, status, markedAt: Timestamp.now() }
+                    ? { ...s, status, markedAt: new Date() }
                     : s
             )
         )
@@ -81,14 +80,14 @@ export function AttendanceMarker({ classInfo, onClose, existingRecord }: Attenda
 
     const markAllPresent = () => {
         setStudents((prev) =>
-            prev.map((s) => ({ ...s, status: "present" as const, markedAt: Timestamp.now() }))
+            prev.map((s) => ({ ...s, status: "present" as const, markedAt: new Date() }))
         )
         setSaveStatus("idle")
     }
 
     const markAllAbsent = () => {
         setStudents((prev) =>
-            prev.map((s) => ({ ...s, status: "absent" as const, markedAt: Timestamp.now() }))
+            prev.map((s) => ({ ...s, status: "absent" as const, markedAt: new Date() }))
         )
         setSaveStatus("idle")
     }
@@ -106,13 +105,13 @@ export function AttendanceMarker({ classInfo, onClose, existingRecord }: Attenda
                 facultyName: classInfo.facultyName,
                 semester: classInfo.semester,
                 department: classInfo.department,
-                date: Timestamp.fromDate(classInfo.date),
+                date: classInfo.date,
                 students,
                 totalStudents: students.length,
                 totalPresent: students.filter((s) => s.status === "present").length,
                 totalAbsent: students.filter((s) => s.status === "absent").length,
                 totalLate: students.filter((s) => s.status === "late").length,
-                markedAt: Timestamp.now(),
+                markedAt: new Date(),
                 notes,
             }
 
