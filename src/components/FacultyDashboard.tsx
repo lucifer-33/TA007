@@ -2,8 +2,13 @@ import { motion } from "motion/react"
 import { Calendar, Upload, Users, FileText, CheckCircle, Clock, MessageSquare } from "lucide-react"
 import { useComplaints, useNotes } from "../hooks/useRealtimeData"
 import type { Complaint } from "../types/firebase"
+import { updateComplaint } from "../services/realtimeService"
+import { useState } from "react"
 
 export function FacultyDashboard() {
+  const [updatingComplaintId, setUpdatingComplaintId] = useState<string | null>(null)
+  const [responseText, setResponseText] = useState<{ [key: string]: string }>({})
+
   // Fetch real-time complaints
   const { data: allComplaints, loading: complaintsLoading } = useComplaints()
 
@@ -385,8 +390,7 @@ export function FacultyDashboard() {
                   initial={{ opacity: 0, y: 10 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ delay: 0.9 + index * 0.1 }}
-                  whileHover={{ scale: 1.03, x: 4 }}
-                  className={`p-5 rounded-2xl border-2 cursor-pointer ${complaint.status === 'open'
+                  className={`p-5 rounded-2xl border-2 ${complaint.status === 'open'
                     ? "bg-gradient-to-r from-red-50 to-orange-50 border-red-300"
                     : "bg-gradient-to-r from-blue-50 to-white border-blue-200"
                     }`}
@@ -395,14 +399,101 @@ export function FacultyDashboard() {
                     <h4 className="font-bold text-[#1a2744] text-sm">
                       {complaint.isAnonymous ? "Anonymous" : complaint.studentName}
                     </h4>
-                    {complaint.status === 'open' && (
-                      <span className="px-2 py-1 rounded-lg bg-red-500 text-white text-xs font-bold">OPEN</span>
-                    )}
+                    <span
+                      className={`px-2 py-1 rounded-lg text-xs font-bold ${complaint.status === "open"
+                        ? "bg-red-500 text-white"
+                        : complaint.status === "in-progress"
+                          ? "bg-yellow-500 text-white"
+                          : "bg-green-500 text-white"
+                        }`}
+                    >
+                      {complaint.status.toUpperCase()}
+                    </span>
                   </div>
                   <p className="text-[#1a2744]/80 mb-2 font-medium">{complaint.title}</p>
-                  <div className="flex items-center justify-between">
+
+                  {/* Action Buttons */}
+                  <div className="flex gap-2 mt-4">
+                    {complaint.status === 'open' && (
+                      <button
+                        onClick={async () => {
+                          setUpdatingComplaintId(complaint.id!)
+                          try {
+                            await updateComplaint(complaint.id!, { status: 'in-progress' })
+                          } catch (error) {
+                            console.error('Error updating complaint:', error)
+                          } finally {
+                            setUpdatingComplaintId(null)
+                          }
+                        }}
+                        disabled={updatingComplaintId === complaint.id}
+                        className="px-3 py-1.5 rounded-lg bg-yellow-500 text-white text-xs font-bold shadow-sm hover:shadow-md transition-all"
+                      >
+                        {updatingComplaintId === complaint.id ? '...' : 'In Progress'}
+                      </button>
+                    )}
+                    {complaint.status !== 'resolved' && (
+                      <button
+                        onClick={async () => {
+                          setUpdatingComplaintId(complaint.id!)
+                          try {
+                            await updateComplaint(complaint.id!, { status: 'resolved' })
+                          } catch (error) {
+                            console.error('Error updating complaint:', error)
+                          } finally {
+                            setUpdatingComplaintId(null)
+                          }
+                        }}
+                        disabled={updatingComplaintId === complaint.id}
+                        className="px-3 py-1.5 rounded-lg bg-green-500 text-white text-xs font-bold shadow-sm hover:shadow-md transition-all"
+                      >
+                        {updatingComplaintId === complaint.id ? '...' : 'Resolve'}
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Response Section */}
+                  {!complaint.response && (
+                    <div className="mt-3 flex gap-2">
+                      <input
+                        type="text"
+                        placeholder="Reply..."
+                        value={responseText[complaint.id!] || ''}
+                        onChange={(e) => setResponseText({ ...responseText, [complaint.id!]: e.target.value })}
+                        className="flex-1 px-3 py-1.5 rounded-lg border border-gray-300 text-sm focus:border-orange-500 outline-none"
+                      />
+                      <button
+                        onClick={async () => {
+                          if (!responseText[complaint.id!]?.trim()) return
+                          setUpdatingComplaintId(complaint.id!)
+                          try {
+                            await updateComplaint(complaint.id!, {
+                              response: responseText[complaint.id!],
+                            })
+                            setResponseText({ ...responseText, [complaint.id!]: '' })
+                          } catch (error) {
+                            console.error('Error adding response:', error)
+                          } finally {
+                            setUpdatingComplaintId(null)
+                          }
+                        }}
+                        disabled={!responseText[complaint.id!]?.trim() || updatingComplaintId === complaint.id}
+                        className="px-3 py-1.5 rounded-lg bg-blue-500 text-white text-xs font-bold shadow-sm hover:shadow-md transition-all"
+                      >
+                        Reply
+                      </button>
+                    </div>
+                  )}
+
+                  {complaint.response && (
+                    <div className="mt-2 p-2 bg-green-50 border border-green-200 rounded-lg">
+                      <p className="text-xs text-green-800"><span className="font-bold">Reply:</span> {complaint.response}</p>
+                    </div>
+                  )}
+
+                  <div className="flex items-center justify-between mt-3 pt-3 border-t border-gray-100">
                     <span className="text-xs text-[#1a2744]/50">
-                      {complaint.submittedAt.toDate().toLocaleDateString()} at {complaint.submittedAt.toDate().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                      {complaint.submittedAt?.toDate().toLocaleDateString()}
                     </span>
                     <span className="px-2 py-1 rounded-lg bg-purple-100 text-purple-700 text-xs font-semibold capitalize">
                       {complaint.category}
