@@ -3,6 +3,9 @@ import App from "./App";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import "./index.css";
 
+// Register Firestore seeder on window for console access
+import './utils/seedFirestore';
+
 console.log("Main script executing...");
 
 const rootElement = document.getElementById("root");

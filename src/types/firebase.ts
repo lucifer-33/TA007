@@ -43,3 +43,18 @@ export interface Note {
     uploadedAt?: any;
     downloads?: number;
 }
+
+export interface Event {
+    id: string;
+    title: string;
+    type: 'exam' | 'seminar' | 'workshop' | 'competition' | 'cultural' | 'sports' | 'holiday';
+    date: any; // Timestamp
+    startTime: string;
+    endTime: string;
+    venue: string;
+    description?: string;
+    capacity?: number;
+    registered?: number;
+    organizer?: string;
+    status?: 'upcoming' | 'ongoing' | 'completed' | 'cancelled';
+}

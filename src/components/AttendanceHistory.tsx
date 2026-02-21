@@ -49,7 +49,8 @@ export function AttendanceHistory({ facultyCode, facultyName }: AttendanceHistor
 
         // Filter by month and year
         filtered = filtered.filter((r) => {
-            const date = r.date.toDate()
+            const d = r.date;
+            const date = d instanceof Date ? d : (d as any).toDate ? (d as any).toDate() : new Date(d);
             return date.getMonth() === selectedMonth && date.getFullYear() === selectedYear
         })
 
@@ -254,12 +255,16 @@ export function AttendanceHistory({ facultyCode, facultyName }: AttendanceHistor
                                     <div className="flex-1">
                                         <h4 className="text-xl font-bold text-[#1a2744] mb-1">{record.subjectName}</h4>
                                         <p className="text-sm text-[#1a2744]/70">
-                                            {record.date.toDate().toLocaleDateString("en-US", {
-                                                weekday: "long",
-                                                year: "numeric",
-                                                month: "long",
-                                                day: "numeric",
-                                            })}
+                                            {(() => {
+                                                const d = record.date;
+                                                const dateObj = d instanceof Date ? d : (d as any).toDate ? (d as any).toDate() : new Date(d);
+                                                return dateObj.toLocaleDateString("en-US", {
+                                                    weekday: "long",
+                                                    year: "numeric",
+                                                    month: "long",
+                                                    day: "numeric",
+                                                });
+                                            })()}
                                         </p>
                                     </div>
                                     <div className="text-right">

@@ -2,7 +2,6 @@
 
 import { createContext, useContext, useState, useEffect, type ReactNode } from "react"
 import * as authService from "../services/authService"
-import type { Session } from '@supabase/supabase-js'
 
 export type UserRole = "student" | "staff" | "admin"
 
@@ -19,7 +18,7 @@ interface User {
 interface AuthContextType {
   isLoggedIn: boolean
   user: User | null
-  session: Session | null
+  session: any
   login: (collegeId: string, password: string, role: UserRole) => Promise<{ success: boolean; error?: string }>
   logout: () => Promise<void>
   loading: boolean
@@ -30,21 +29,20 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined)
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [isLoggedIn, setIsLoggedIn] = useState(false)
   const [user, setUser] = useState<User | null>(null)
-  const [session, setSession] = useState<Session | null>(null)
+  const [session, setSession] = useState<any>(null)
   const [loading, setLoading] = useState(true)
 
   // Check for existing session on mount
   useEffect(() => {
     checkSession()
 
-    // Subscribe to auth state changes
-    const { data: { subscription } } = authService.onAuthStateChange((event, session) => {
-      console.log('Auth state changed:', event, session)
-      if (session) {
-        setSession(session)
+    // Subscribe to Firebase auth state changes
+    const unsubscribe = authService.onAuthStateChange((event: string, sess: any) => {
+      console.log('Auth state changed:', event)
+      if (event === 'SIGNED_IN' && sess) {
+        setSession(sess)
         setIsLoggedIn(true)
-        // Note: User profile is set during login
-      } else {
+      } else if (event === 'SIGNED_OUT') {
         setSession(null)
         setIsLoggedIn(false)
         setUser(null)
@@ -52,27 +50,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     })
 
     return () => {
-      subscription.unsubscribe()
+      if (typeof unsubscribe === 'function') {
+        unsubscribe()
+      }
     }
   }, [])
 
   const checkSession = async () => {
     try {
       const currentSession = await authService.getSession()
-      if (currentSession) {
+      if (currentSession && currentSession.user) {
         setSession(currentSession)
         setIsLoggedIn(true)
-        // Try to restore user from session metadata
-        const userMeta = currentSession.user.user_metadata
-        if (userMeta) {
-          setUser({
-            id: currentSession.user.id,
-            collegeId: userMeta.college_id || '',
-            role: userMeta.role || 'student',
-            name: userMeta.name || '',
-            email: currentSession.user.email,
-          })
-        }
+        const u = currentSession.user
+        setUser({
+          id: u.uid || u.id || '',
+          collegeId: u.collegeId || u.email || '',
+          role: u.role || 'student',
+          name: u.displayName || u.name || '',
+          email: u.email,
+        })
       }
     } catch (error) {
       console.error('Session check error:', error)
@@ -86,19 +83,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setLoading(true)
       const result = await authService.login({ collegeId, password, role })
 
-      if (result.success && result.user && result.session) {
+      if (result.success && result.user) {
         const userData: User = {
-          id: result.user.id,
-          collegeId,
+          id: result.user.uid || result.user.id || collegeId,
+          collegeId: result.user.collegeId || collegeId,
           role,
-          name: result.user.profile?.name || collegeId,
+          name: result.user.displayName || result.user.name || collegeId,
           email: result.user.email,
-          phone: result.user.profile?.phone,
-          profile: result.user.profile,
+          phone: result.user.phone,
+          profile: result.user.profile || result.user,
         }
 
         setUser(userData)
-        setSession(result.session)
+        setSession(result.session || { user: result.user })
         setIsLoggedIn(true)
         return { success: true }
       } else {

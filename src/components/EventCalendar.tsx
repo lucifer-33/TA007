@@ -1,64 +1,94 @@
 "use client"
 
-import { useState, useMemo } from "react"
+import { useState, useMemo, useEffect } from "react"
 import { motion } from "framer-motion"
 import { ChevronLeft, ChevronRight, Calendar as CalendarIcon, MapPin, Clock, Users, Filter, X, BookMarked } from "lucide-react"
 import { useEvents } from "../hooks/useRealtimeData"
 import type { Event } from "../types/firebase"
 
-// Indian Holidays and Festivals for 2026
-const holidays2026 = [
-  { date: "2026-01-26", name: "Republic Day", type: "national" },
-  { date: "2026-03-14", name: "Holi", type: "festival" },
-  { date: "2026-04-02", name: "Ram Navami", type: "festival" },
-  { date: "2026-04-06", name: "Mahavir Jayanti", type: "festival" },
-  { date: "2026-04-10", name: "Good Friday", type: "national" },
-  { date: "2026-04-14", name: "Ambedkar Jayanti", type: "national" },
-  { date: "2026-04-21", name: "Eid-ul-Fitr", type: "festival" },
-  { date: "2026-05-01", name: "May Day", type: "national" },
-  { date: "2026-05-26", name: "Buddha Purnima", type: "festival" },
-  { date: "2026-06-28", name: "Bakrid", type: "festival" },
-  { date: "2026-07-27", name: "Muharram", type: "festival" },
-  { date: "2026-08-15", name: "Independence Day", type: "national" },
-  { date: "2026-08-16", name: "Janmashtami", type: "festival" },
-  { date: "2026-09-05", name: "Ganesh Chaturthi", type: "festival" },
-  { date: "2026-09-25", name: "Milad-un-Nabi", type: "festival" },
-  { date: "2026-10-02", name: "Gandhi Jayanti", type: "national" },
-  { date: "2026-10-18", name: "Dussehra", type: "festival" },
-  { date: "2026-11-06", name: "Diwali", type: "festival" },
-  { date: "2026-11-19", name: "Guru Nanak Jayanti", type: "festival" },
-  { date: "2026-12-25", name: "Christmas", type: "national" },
-]
+// Holiday API Interface
+interface PublicHoliday {
+  date: string;
+  localName: string;
+  name: string;
+  countryCode: string;
+  fixed: boolean;
+  global: boolean;
+  types: string[];
+}
 
 export function EventCalendar() {
-  // Use real current date (January 2026)
-  const [currentDate, setCurrentDate] = useState(new Date(2026, 0, 18)) // January 18, 2026
+  // Use real current date
+  const [currentDate, setCurrentDate] = useState(new Date())
   const [selectedFilters, setSelectedFilters] = useState<("exam" | "seminar" | "workshop" | "competition" | "cultural" | "sports" | "holiday")[]>([
     "exam", "seminar", "workshop", "competition", "cultural", "sports", "holiday"
   ])
   const [selectedEvent, setSelectedEvent] = useState<Event | { name: string; date: string; type: string; venue?: string; description?: string } | null>(null)
   const [sortBy, setSortBy] = useState<"date" | "type">("date")
 
+  // State for dynamic holidays
+  const [holidays, setHolidays] = useState<PublicHoliday[]>([])
+  const [holidaysLoading, setHolidaysLoading] = useState(false)
+
   // Fetch real-time events from Firebase
   const { data: firebaseEvents, loading: eventsLoading } = useEvents()
+
+  // Fetch holidays from API
+  // Fetch holidays from API with Fallback
+  useEffect(() => {
+    const fetchHolidays = async () => {
+      setHolidaysLoading(true)
+      try {
+        const year = currentDate.getFullYear()
+        const response = await fetch(`https://date.nager.at/api/v3/publicholidays/${year}/IN`)
+
+        if (!response.ok) {
+          throw new Error(`API Error: ${response.status}`)
+        }
+
+        const text = await response.text()
+        if (!text) {
+          throw new Error("Empty response from API")
+        }
+
+        const data: PublicHoliday[] = JSON.parse(text)
+        setHolidays(data)
+      } catch (error) {
+        console.warn("Using fallback holidays due to API error:", error)
+        // Fallback data for 2025/2026/2027
+        setHolidays([
+          { date: `${currentDate.getFullYear()}-01-26`, localName: "Republic Day", name: "Republic Day", countryCode: "IN", fixed: true, global: true, types: ["Public"] },
+          { date: `${currentDate.getFullYear()}-03-14`, localName: "Holi", name: "Holi", countryCode: "IN", fixed: false, global: true, types: ["Public"] },
+          { date: `${currentDate.getFullYear()}-08-15`, localName: "Independence Day", name: "Independence Day", countryCode: "IN", fixed: true, global: true, types: ["Public"] },
+          { date: `${currentDate.getFullYear()}-10-02`, localName: "Gandhi Jayanti", name: "Gandhi Jayanti", countryCode: "IN", fixed: true, global: true, types: ["Public"] },
+          { date: `${currentDate.getFullYear()}-12-25`, localName: "Christmas Day", name: "Christmas Day", countryCode: "IN", fixed: true, global: true, types: ["Public"] },
+          { date: `${currentDate.getFullYear()}-11-01`, localName: "Diwali", name: "Diwali", countryCode: "IN", fixed: false, global: true, types: ["Public"] }
+        ])
+      } finally {
+        setHolidaysLoading(false)
+      }
+    }
+
+    fetchHolidays()
+  }, [currentDate.getFullYear()]) // Re-fetch if year changes
 
   const getDaysInMonth = (date: Date) => new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate()
   const getFirstDayOfMonth = (date: Date) => new Date(date.getFullYear(), date.getMonth(), 1).getDay()
 
-  // Combine Firebase events with holidays
+  // Combine Firebase events with fetched holidays
   const allEvents = useMemo(() => {
     const events: Array<Event | { name: string; date: string; type: string; venue?: string; description?: string }> = [
       ...firebaseEvents,
-      ...holidays2026.map(h => ({
+      ...holidays.map(h => ({
         name: h.name,
-        date: h.date,
+        date: h.date, // API returns YYYY-MM-DD
         type: "holiday" as const,
         venue: "Holiday",
-        description: h.type === "national" ? "National Holiday" : "Festival",
+        description: "Public Holiday (India)",
       }))
     ]
     return events
-  }, [firebaseEvents])
+  }, [firebaseEvents, holidays])
 
   const filteredEvents = useMemo(() => {
     return allEvents.filter((event) => {
@@ -67,12 +97,24 @@ export function EventCalendar() {
     })
   }, [allEvents, selectedFilters])
 
+  // Helper to safely convert Firebase Timestamp or Date string/object to Date
+  const toDate = (dateInfo: any): Date => {
+    if (!dateInfo) return new Date();
+    if (dateInfo instanceof Date) return dateInfo;
+    // Check if it's a Firestore Timestamp (has toDate method)
+    if (typeof dateInfo.toDate === 'function') {
+      return dateInfo.toDate();
+    }
+    // Check if it's a string or number
+    return new Date(dateInfo);
+  };
+
   const sortedEvents = useMemo(() => {
     const sorted = [...filteredEvents]
     if (sortBy === "date") {
       sorted.sort((a, b) => {
-        const dateA = 'title' in a ? a.date.toDate() : new Date((a as any).date)
-        const dateB = 'title' in b ? b.date.toDate() : new Date((b as any).date)
+        const dateA = 'title' in a ? toDate(a.date) : toDate((a as any).date)
+        const dateB = 'title' in b ? toDate(b.date) : toDate((b as any).date)
         return dateA.getTime() - dateB.getTime()
       })
     } else {
@@ -87,7 +129,7 @@ export function EventCalendar() {
 
   const eventsInMonth = useMemo(() => {
     return filteredEvents.filter((event) => {
-      const eventDate = 'title' in event ? event.date.toDate() : new Date((event as any).date)
+      const eventDate = 'title' in event ? toDate(event.date) : toDate((event as any).date)
       return eventDate.getMonth() === currentDate.getMonth() && eventDate.getFullYear() === currentDate.getFullYear()
     })
   }, [filteredEvents, currentDate])
@@ -242,7 +284,7 @@ export function EventCalendar() {
               {calendarDays.map((day) => {
                 const dateStr = `${currentDate.getFullYear()}-${String(currentDate.getMonth() + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`
                 const dayEvents = eventsInMonth.filter((e) => {
-                  const eventDate = 'title' in e ? e.date.toDate() : new Date((e as any).date)
+                  const eventDate = 'title' in e ? toDate(e.date) : toDate((e as any).date)
                   return eventDate.toISOString().split('T')[0] === dateStr
                 })
                 const hasEvents = dayEvents.length > 0
@@ -289,7 +331,7 @@ export function EventCalendar() {
         >
           <h3 className="text-xl font-bold text-[#1a2744] mb-4">Upcoming Events</h3>
 
-          {eventsLoading ? (
+          {eventsLoading || holidaysLoading ? (
             <div className="text-center py-8">
               <motion.div
                 animate={{ rotate: 360 }}
@@ -305,7 +347,7 @@ export function EventCalendar() {
               {sortedEvents.slice(0, 15).map((event, idx) => {
                 const eventType = 'title' in event ? event.type : (event as any).type
                 const eventTitle = 'title' in event ? event.title : (event as any).name
-                const eventDate = 'title' in event ? event.date.toDate() : new Date((event as any).date)
+                const eventDate = 'title' in event ? toDate(event.date) : toDate((event as any).date)
 
                 return (
                   <motion.div
@@ -369,7 +411,7 @@ export function EventCalendar() {
                 <div className="space-y-3 mb-6">
                   <div className="flex items-center gap-3 text-[#1a2744]/70">
                     <CalendarIcon className="w-4 h-4 flex-shrink-0" />
-                    <span>{selectedEvent.date.toDate().toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' })}</span>
+                    <span>{toDate(selectedEvent.date).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' })}</span>
                   </div>
 
                   <div className="flex items-center gap-3 text-[#1a2744]/70">
