@@ -1,0 +1,16 @@
+
+> Campus Chaos Coordinator UI/UX@0.1.0 dev
+> vite
+
+12:18:21 PM [vite] (client) Re-optimizing dependencies because lockfile has changed
+
+  VITE v6.3.5  ready in 250 ms
+
+  ➜  Local:   http://localhost:3000/
+  ➜  Network: use --host to expose
+  ➜  press h + enter to show help
+12:40:57 PM [vite] (client) page reload build/index.html
+12:44:10 PM [vite] (client) hmr update /src/components/Complaints.tsx, /src/index.css, /src/components/StudentDashboard.tsx
+12:44:12 PM [vite] (client) hmr update /src/components/StudentDashboard.tsx, /src/index.css
+12:45:40 PM [vite] (client) page reload build/index.html
+12:45:40 PM [vite] (client) page reload build/index.html

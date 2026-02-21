@@ -1,6 +1,6 @@
 "use client"
 
-import { motion } from "motion/react"
+import { motion } from "framer-motion"
 import { useState, useEffect } from "react"
 import { Calendar, Download, Edit, Eye, TrendingUp, Filter, ChevronLeft, ChevronRight } from "lucide-react"
 import { getStaffAttendanceHistory, exportAttendanceReport, type AttendanceRecord } from "../services/attendanceService"

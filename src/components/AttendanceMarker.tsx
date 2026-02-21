@@ -1,6 +1,6 @@
 "use client"
 
-import { motion, AnimatePresence } from "motion/react"
+import { motion, AnimatePresence } from "framer-motion"
 import { useState, useEffect } from "react"
 import { Check, X, Clock, Search, Save, Download, Calendar, Users, TrendingUp } from "lucide-react"
 import {
@@ -47,7 +47,7 @@ export function AttendanceMarker({ classInfo, onClose, existingRecord }: Attenda
                 .filter((s) => s.semester === classInfo.semester && s.branch === classInfo.department)
                 .map((s) => {
                     // Check if student is in existing record
-                    const existingStudent = existingRecord?.students.find((es) => es.studentId === s.id)
+                    const existingStudent = existingRecord?.students.find((es: StudentAttendance) => es.studentId === s.id)
                     return {
                         studentId: s.id,
                         studentName: s.name,
