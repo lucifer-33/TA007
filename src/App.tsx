@@ -8,6 +8,7 @@ import { ErrorBoundary } from "./components/ErrorBoundary"
 import { StudySpaceFinder } from "./components/StudySpaceFinder"
 import { Complaints } from "./components/Complaints"
 import { FloatingAIAssistant } from "./components/FloatingAIAssistant"
+import { ThreeDBackground } from "./components/ThreeDBackground"
 import { LogOut, LayoutDashboard, Building2, MessageSquare, ChevronDown, Menu, X } from "lucide-react"
 import { studentDatabase } from "./data/mockDatabase"
 
@@ -105,7 +106,15 @@ function AppContent() {
   }
 
   return (
-    <div style={{ minHeight: '100vh', background: 'linear-gradient(to bottom right, #fb923c, #f59e0b, #3b82f6)' }}>
+    <div style={{
+      minHeight: '100vh',
+      background: 'linear-gradient(to bottom right, #fb923c, #f59e0b, #3b82f6)',
+      position: 'relative',
+      perspective: '1000px'
+    }}>
+      {/* 3D Background Layer */}
+      <ThreeDBackground />
+
       {/* Navigation Header */}
       <motion.nav
         initial={{ y: -100 }}

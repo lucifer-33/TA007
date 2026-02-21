@@ -1,11 +1,22 @@
 /**
- * Attendance Service - Supabase Implementation
- * Full production-ready attendance management with PostgreSQL
+ * Attendance Service - Firebase Firestore Implementation
+ * Full attendance management using Firestore
  */
 
-import { supabase } from './supabaseService'
-import { Logger } from '../utils/logger'
-import { ErrorHandler } from '../utils/errorHandler'
+import { db } from './firebaseConfig'
+import {
+    collection,
+    doc,
+    addDoc,
+    getDocs,
+    updateDoc,
+    query,
+    where,
+    orderBy,
+    limit as firestoreLimit,
+    serverTimestamp,
+    Timestamp,
+} from 'firebase/firestore'
 
 // ========================================
 // TYPES
@@ -14,7 +25,7 @@ import { ErrorHandler } from '../utils/errorHandler'
 export interface StudentAttendance {
     studentId: string
     studentName: string
-    status: "present" | "absent" | "late" | "excused"
+    status: 'present' | 'absent' | 'late' | 'excused'
     markedAt: Date
     remarks?: string
 }
@@ -56,104 +67,48 @@ export interface AttendanceAnalytics {
 // ATTENDANCE OPERATIONS
 // ========================================
 
-/**
- * Mark attendance for a class
- */
-export async function markAttendance(attendanceData: Omit<AttendanceRecord, "id" | "createdAt" | "updatedAt">) {
+/** Mark attendance for a class */
+export async function markAttendance(
+    attendanceData: Omit<AttendanceRecord, 'id' | 'createdAt' | 'updatedAt'>
+) {
     try {
-        const totalPresent = attendanceData.students.filter((s) => s.status === "present").length
-        const totalAbsent = attendanceData.students.filter((s) => s.status === "absent").length
-        const totalLate = attendanceData.students.filter((s) => s.status === "late").length
-
-        // Insert individual attendance records for each student
-        const attendancePromises = attendanceData.students.map(async (student) => {
-            // Get student UUID from college_id
-            const { data: studentData } = await supabase
-                .from('students')
-                .select('id')
-                .eq('college_id', student.studentId)
-                .single()
-
-            if (!studentData) {
-                Logger.warn(`Student not found: ${student.studentId}`, undefined, 'AttendanceService')
-                return null
-            }
-
-            // Get or create course
-            const { data: courseData } = await supabase
-                .from('courses')
-                .select('id')
-                .eq('code', attendanceData.subjectCode)
-                .single()
-
-            let courseId = courseData?.id
-
-            if (!courseId) {
-                // Create course if it doesn't exist
-                const { data: newCourse } = await supabase
-                    .from('courses')
-                    .insert({
-                        code: attendanceData.subjectCode,
-                        name: attendanceData.subjectName,
-                        department: attendanceData.department,
-                        semester: attendanceData.semester,
-                        credits: 3, // Default
-                        is_active: true,
-                    })
-                    .select('id')
-                    .single()
-
-                courseId = newCourse?.id
-            }
-
-            if (!courseId) {
-                Logger.error('Failed to create/get course', undefined, 'AttendanceService')
-                return null
-            }
-
-            // Insert attendance record
-            return supabase.from('attendance').upsert({
-                student_id: studentData.id,
-                course_id: courseId,
-                date: attendanceData.date.toISOString().split('T')[0],
-                status: student.status,
-                notes: student.remarks,
-            })
+        const docRef = await addDoc(collection(db, 'attendance'), {
+            ...attendanceData,
+            date: Timestamp.fromDate(new Date(attendanceData.date)),
+            markedAt: serverTimestamp(),
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+            students: attendanceData.students.map((s) => ({
+                ...s,
+                markedAt: new Date(s.markedAt).toISOString(),
+            })),
         })
 
-        await Promise.all(attendancePromises)
-
-        Logger.info('Attendance marked successfully', {
-            subject: attendanceData.subjectCode,
-            totalStudents: attendanceData.totalStudents
-        }, 'AttendanceService')
-
-        return `success-${Date.now()}`
-    } catch (error) {
-        const appError = ErrorHandler.handle(error, 'Mark Attendance')
-        throw appError
+        return { success: true, data: { id: docRef.id } }
+    } catch (error: any) {
+        console.error('Error marking attendance:', error)
+        return { success: false, error: error.message }
     }
 }
 
-/**
- * Update existing attendance record
- */
-export async function updateAttendanceRecord(attendanceId: string, updates: Partial<AttendanceRecord>) {
+/** Update existing attendance record */
+export async function updateAttendanceRecord(
+    attendanceId: string,
+    updates: Partial<AttendanceRecord>
+) {
     try {
-        Logger.info('Updating attendance record', { attendanceId }, 'AttendanceService')
-
-        // This is a simplified version - in production you'd update individual attendance records
-        // For now, just log the update
-        Logger.warn('Attendance update not fully implemented yet', { attendanceId, updates }, 'AttendanceService')
-    } catch (error) {
-        const appError = ErrorHandler.handle(error, 'Update Attendance')
-        throw appError
+        await updateDoc(doc(db, 'attendance', attendanceId), {
+            ...updates,
+            updatedAt: serverTimestamp(),
+        })
+        return { success: true }
+    } catch (error: any) {
+        console.error('Error updating attendance:', error)
+        return { success: false, error: error.message }
     }
 }
 
-/**
- * Get attendance records for a specific class/subject by faculty
- */
+/** Get attendance records for a specific class/subject by faculty */
 export async function getAttendanceByClass(
     facultyCode: string,
     subjectCode: string,
@@ -161,226 +116,135 @@ export async function getAttendanceByClass(
     endDate?: Date
 ): Promise<AttendanceRecord[]> {
     try {
-        // Get course
-        const { data: course } = await supabase
-            .from('courses')
-            .select('id, name, department, semester')
-            .eq('code', subjectCode)
-            .single()
+        const constraints: any[] = [
+            where('facultyCode', '==', facultyCode),
+            where('subjectCode', '==', subjectCode),
+            orderBy('date', 'desc'),
+        ]
 
-        if (!course) {
-            return []
-        }
+        const q = query(collection(db, 'attendance'), ...constraints)
+        const snapshot = await getDocs(q)
+        let records = snapshot.docs.map((d) => ({
+            id: d.id,
+            ...d.data(),
+        })) as AttendanceRecord[]
 
-        // Build query
-        let query = supabase
-            .from('attendance')
-            .select(`
-        *,
-        students (
-          college_id,
-          name
-        ),
-        courses (
-          code,
-          name,
-          department,
-          semester
-        )
-      `)
-            .eq('course_id', course.id)
-            .order('date', { ascending: false })
-
-        if (startDate) {
-            query = query.gte('date', startDate.toISOString().split('T')[0])
-        }
-
-        if (endDate) {
-            query = query.lte('date', endDate.toISOString().split('T')[0])
-        }
-
-        const { data, error } = await query
-
-        if (error) {
-            Logger.error('Error fetching attendance', error, 'AttendanceService')
-            return []
-        }
-
-        // Group by date to create attendance records
-        const recordsByDate = new Map<string, any[]>()
-
-        data?.forEach((record: any) => {
-            const dateKey = record.date
-            if (!recordsByDate.has(dateKey)) {
-                recordsByDate.set(dateKey, [])
-            }
-            recordsByDate.get(dateKey)!.push(record)
-        })
-
-        // Convert to AttendanceRecord format
-        const records: AttendanceRecord[] = []
-        recordsByDate.forEach((dateRecords, date) => {
-            const students: StudentAttendance[] = dateRecords.map((r: any) => ({
-                studentId: r.students?.college_id || '',
-                studentName: r.students?.name || '',
-                status: r.status,
-                markedAt: new Date(r.created_at),
-                remarks: r.notes,
-            }))
-
-            records.push({
-                id: date,
-                classId: `${subjectCode}-${date}`,
-                subjectCode: course.code || subjectCode,
-                subjectName: course.name || '',
-                facultyCode,
-                facultyName: '', // TODO: Get from staff table
-                semester: course.semester || 1,
-                department: course.department || '',
-                date: new Date(date),
-                students,
-                totalPresent: students.filter(s => s.status === 'present').length,
-                totalAbsent: students.filter(s => s.status === 'absent').length,
-                totalLate: students.filter(s => s.status === 'late').length,
-                totalStudents: students.length,
-                markedAt: new Date(dateRecords[0]?.created_at),
+        // Filter by date range client-side if needed
+        if (startDate || endDate) {
+            records = records.filter((r: any) => {
+                const recordDate = r.date?.toDate ? r.date.toDate() : new Date(r.date)
+                if (startDate && recordDate < startDate) return false
+                if (endDate && recordDate > endDate) return false
+                return true
             })
-        })
+        }
 
         return records
     } catch (error) {
-        Logger.error('Error in getAttendanceByClass', error, 'AttendanceService')
+        console.error('Error getting attendance by class:', error)
         return []
     }
 }
 
-/**
- * Get all attendance records for a student
- */
-export async function getStudentAttendance(studentId: string, semester?: number): Promise<AttendanceRecord[]> {
+/** Get all attendance records for a student */
+export async function getStudentAttendance(
+    studentId: string,
+    semester?: number
+): Promise<AttendanceRecord[]> {
     try {
-        // Get student UUID
-        const { data: student } = await supabase
-            .from('students')
-            .select('id')
-            .eq('college_id', studentId)
-            .single()
-
-        if (!student) {
-            return []
-        }
-
-        let query = supabase
-            .from('attendance')
-            .select(`
-        *,
-        courses (
-          code,
-          name,
-          department,
-          semester
+        // Firestore can't do array-contains with nested field queries,
+        // so we query all and filter client-side
+        const q = query(
+            collection(db, 'attendance'),
+            orderBy('date', 'desc'),
+            firestoreLimit(200)
         )
-      `)
-            .eq('student_id', student.id)
-            .order('date', { ascending: false })
+        const snapshot = await getDocs(q)
+        const allRecords = snapshot.docs.map((d) => ({
+            id: d.id,
+            ...d.data(),
+        })) as any[]
 
-        const { data, error } = await query
-
-        if (error || !data) {
-            return []
-        }
-
-        // Convert to AttendanceRecord format (simplified)
-        return data.map((record: any) => ({
-            id: record.id,
-            classId: `${record.courses?.code}-${record.date}`,
-            subjectCode: record.courses?.code || '',
-            subjectName: record.courses?.name || '',
-            facultyCode: '',
-            facultyName: '',
-            semester: record.courses?.semester || 1,
-            department: record.courses?.department || '',
-            date: new Date(record.date),
-            students: [],
-            totalPresent: 0,
-            totalAbsent: 0,
-            totalLate: 0,
-            totalStudents: 0,
-            markedAt: new Date(record.created_at),
-        }))
+        // Filter records that contain this student
+        return allRecords.filter((record) => {
+            if (semester && record.semester !== semester) return false
+            return record.students?.some(
+                (s: any) => s.studentId === studentId
+            )
+        })
     } catch (error) {
-        Logger.error('Error in getStudentAttendance', error, 'AttendanceService')
+        console.error('Error getting student attendance:', error)
         return []
     }
 }
 
-/**
- * Get attendance history for staff member
- */
-export async function getStaffAttendanceHistory(facultyCode: string, limitCount: number = 50): Promise<AttendanceRecord[]> {
+/** Get attendance history for staff member */
+export async function getStaffAttendanceHistory(
+    facultyCode: string,
+    limitCount: number = 50
+): Promise<AttendanceRecord[]> {
     try {
-        // For now, return empty array
-        // In production, you'd query based on staff's assigned courses
-        Logger.info('Getting staff attendance history', { facultyCode }, 'AttendanceService')
-        return []
+        const q = query(
+            collection(db, 'attendance'),
+            where('facultyCode', '==', facultyCode),
+            orderBy('date', 'desc'),
+            firestoreLimit(limitCount)
+        )
+        const snapshot = await getDocs(q)
+        return snapshot.docs.map((d) => ({
+            id: d.id,
+            ...d.data(),
+        })) as AttendanceRecord[]
     } catch (error) {
-        Logger.error('Error in getStaffAttendanceHistory', error, 'AttendanceService')
+        console.error('Error getting staff attendance history:', error)
         return []
     }
 }
 
-/**
- * Export attendance report
- */
+/** Export attendance report */
 export async function exportAttendanceReport(
     facultyCode: string,
     subjectCode: string,
     startDate: Date,
     endDate: Date
 ) {
-    const records = await getAttendanceByClass(facultyCode, subjectCode, startDate, endDate)
-
-    const report = records.map((record) => ({
-        date: record.date.toLocaleDateString(),
-        subject: record.subjectName,
-        faculty: record.facultyName,
-        totalStudents: record.totalStudents,
-        present: record.totalPresent,
-        absent: record.totalAbsent,
-        late: record.totalLate,
-        attendanceRate: record.totalStudents > 0
-            ? `${Math.round((record.totalPresent / record.totalStudents) * 100)}%`
-            : '0%',
-        notes: record.notes || '',
-    }))
-
-    return report
+    try {
+        const records = await getAttendanceByClass(
+            facultyCode,
+            subjectCode,
+            startDate,
+            endDate
+        )
+        return { success: true, data: records }
+    } catch (error: any) {
+        console.error('Error exporting attendance report:', error)
+        return { success: false, error: error.message }
+    }
 }
 
-/**
- * Check if attendance exists for a class on a date
- */
-export async function checkAttendanceExists(facultyCode: string, subjectCode: string, date: Date): Promise<boolean> {
+/** Check if attendance exists for a class on a date */
+export async function checkAttendanceExists(
+    facultyCode: string,
+    subjectCode: string,
+    date: Date
+): Promise<boolean> {
     try {
-        const { data: course } = await supabase
-            .from('courses')
-            .select('id')
-            .eq('code', subjectCode)
-            .single()
+        const dayStart = new Date(date)
+        dayStart.setHours(0, 0, 0, 0)
+        const dayEnd = new Date(date)
+        dayEnd.setHours(23, 59, 59, 999)
 
-        if (!course) {
-            return false
-        }
-
-        const { data, error } = await supabase
-            .from('attendance')
-            .select('id')
-            .eq('course_id', course.id)
-            .eq('date', date.toISOString().split('T')[0])
-            .limit(1)
-
-        return !error && data && data.length > 0
+        const q = query(
+            collection(db, 'attendance'),
+            where('facultyCode', '==', facultyCode),
+            where('subjectCode', '==', subjectCode),
+            where('date', '>=', Timestamp.fromDate(dayStart)),
+            where('date', '<=', Timestamp.fromDate(dayEnd))
+        )
+        const snapshot = await getDocs(q)
+        return !snapshot.empty
     } catch (error) {
+        console.error('Error checking attendance exists:', error)
         return false
     }
 }

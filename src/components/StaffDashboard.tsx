@@ -1,16 +1,150 @@
 "use client"
 
 import { motion } from "framer-motion"
-import { Calendar, Upload, Users, FileText, Clock, AlertCircle, Book, Eye, CheckSquare } from "lucide-react"
+import { Calendar, Upload, Users, FileText, Clock, AlertCircle, Book, Eye, CheckSquare, CreditCard, Plus } from "lucide-react"
 import { useState } from "react"
 import { AttendanceMarker } from "./AttendanceMarker"
 import { AttendanceHistory } from "./AttendanceHistory"
 import { Timestamp } from "firebase/firestore"
+import * as XLSX from "xlsx"
+import { updateStudentFees } from "../services/realtimeService"
 
 export function StaffDashboard() {
-  const [activeTab, setActiveTab] = useState<"overview" | "attendance" | "requests" | "schedule" | "notes" | "complaints">("overview")
+  const [activeTab, setActiveTab] = useState<"overview" | "attendance" | "requests" | "schedule" | "notes" | "complaints" | "fees">("overview")
   const [markingAttendance, setMarkingAttendance] = useState(false)
   const [selectedClass, setSelectedClass] = useState<any>(null)
+
+  // Fee Management State
+  const [feeRecords, setFeeRecords] = useState<any[]>([])
+  const [uploading, setUploading] = useState(false)
+  const [showManualFeeModal, setShowManualFeeModal] = useState(false)
+  const [manualFeeData, setManualFeeData] = useState({
+    studentId: '',
+    studentName: '',
+    semester: 1,
+    totalFee: 0,
+    paidAmount: 0,
+    dueDate: new Date().toISOString().split('T')[0]
+  })
+
+  // Manual Fee Entry Handler
+  const handleManualFeeSubmit = async () => {
+    if (!manualFeeData.studentId || manualFeeData.totalFee <= 0) {
+      alert("Please enter valid Student ID and Total Fee")
+      return
+    }
+
+    setUploading(true)
+    try {
+      const newRecord = {
+        ...manualFeeData,
+        status: manualFeeData.paidAmount >= manualFeeData.totalFee ? 'paid' : 'pending',
+        dueDate: new Date(manualFeeData.dueDate).toISOString()
+      }
+
+      await updateStudentFees([newRecord])
+      setFeeRecords(prev => [...prev, newRecord])
+      setShowManualFeeModal(false)
+      // Reset form
+      setManualFeeData({
+        studentId: '',
+        studentName: '',
+        semester: 1,
+        totalFee: 0,
+        paidAmount: 0,
+        dueDate: new Date().toISOString().split('T')[0]
+      })
+      alert("Fee record added successfully!")
+    } catch (e) {
+      console.error(e)
+      alert("Failed to add record")
+    } finally {
+      setUploading(false)
+    }
+  }
+
+  // Excel Download Handler
+  const handleDownloadExcel = () => {
+    if (feeRecords.length === 0) {
+      alert("No fee records to download")
+      return
+    }
+
+    // Format data for Excel
+    const excelData = feeRecords.map(record => ({
+      'Student ID': record.studentId,
+      'Student Name': record.studentName,
+      'Semester': record.semester,
+      'Total Fee': record.totalFee,
+      'Paid Amount': record.paidAmount,
+      'Balance': record.totalFee - record.paidAmount,
+      'Status': record.status?.toUpperCase() || 'PENDING',
+      'Due Date': record.dueDate ? new Date(record.dueDate).toLocaleDateString() : 'N/A'
+    }))
+
+    // Create workbook and worksheet
+    const wb = XLSX.utils.book_new()
+    const ws = XLSX.utils.json_to_sheet(excelData)
+
+    // Auto-size columns
+    const maxWidth = 20
+    const columnWidths = Object.keys(excelData[0] || {}).map(() => ({ wch: maxWidth }))
+    ws['!cols'] = columnWidths
+
+    XLSX.utils.book_append_sheet(wb, ws, 'Fee Records')
+
+    // Generate filename with timestamp
+    const timestamp = new Date().toISOString().split('T')[0]
+    const filename = `Student_Fee_Report_${timestamp}.xlsx`
+
+    // Trigger download
+    XLSX.writeFile(wb, filename)
+  }
+
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+
+    setUploading(true)
+
+    const reader = new FileReader()
+    reader.onload = async (evt) => {
+      try {
+        const bstr = evt.target?.result
+        const wb = XLSX.read(bstr, { type: "binary" })
+        const wsname = wb.SheetNames[0]
+        const ws = wb.Sheets[wsname]
+        const data = XLSX.utils.sheet_to_json(ws)
+
+        // Transform data to match our schema
+        const processedData = data.map((row: any) => ({
+          studentId: row['Student ID'] || row['ID'],
+          studentName: row['Name'] || row['Student Name'],
+          semester: row['Semester'] || 1,
+          totalFee: parseFloat(row['Total Fee'] || row['Amount'] || 0),
+          paidAmount: parseFloat(row['Paid'] || row['Paid Amount'] || 0),
+          dueDate: row['Due Date'] ? new Date(row['Due Date']).toISOString() : new Date().toISOString(),
+          status: parseFloat(row['Paid'] || 0) >= parseFloat(row['Total Fee'] || 0) ? 'paid' : 'pending'
+        }))
+
+        // Verify and Filter valid records
+        const validRecords = processedData.filter((r: any) => r.studentId && r.totalFee > 0)
+
+        // Update System
+        await updateStudentFees(validRecords)
+
+        // Update Local View
+        setFeeRecords(prev => [...prev, ...validRecords])
+        alert(`Successfully imported ${validRecords.length} records!`)
+      } catch (error) {
+        console.error("Error processing file:", error)
+        alert("Error processing Excel file. Please check the format.")
+      } finally {
+        setUploading(false)
+      }
+    }
+    reader.readAsBinaryString(file)
+  }
 
   // Mock staff data - replace with actual auth data
   const staffData = {
@@ -152,6 +286,7 @@ export function StaffDashboard() {
           { id: "requests", label: "Requests", icon: Clock },
           { id: "schedule", label: "Schedule", icon: Calendar },
           { id: "notes", label: "My Notes", icon: Book },
+          { id: "fees", label: "Fees", icon: CreditCard },
           { id: "complaints", label: "Complaints", icon: AlertCircle },
         ].map((tab) => {
           const Icon = tab.icon
@@ -171,241 +306,233 @@ export function StaffDashboard() {
         })}
       </motion.div>
 
-      {/* Overview Tab */}
-      {activeTab === "overview" && (
-        <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-8">
-          {/* Quick Stats */}
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
-            {[
-              { label: "Today's Classes", value: "3", icon: Calendar, color: "from-blue-500 to-cyan-500" },
-              { label: "Pending Requests", value: "2", icon: Clock, color: "from-orange-500 to-amber-500" },
-              { label: "Student Complaints", value: "5", icon: Users, color: "from-red-500 to-pink-500" },
-              { label: "Notes Uploaded", value: "8", icon: Book, color: "from-green-500 to-emerald-500" },
-            ].map((stat, idx) => {
-              const Icon = stat.icon
-              return (
-                <motion.div
-                  key={idx}
-                  initial={{ opacity: 0, y: 20 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: idx * 0.1 }}
-                  whileHover={{ y: -8 }}
-                  className={`relative overflow-hidden rounded-3xl bg-gradient-to-br ${stat.color} p-6 shadow-2xl`}
+      {/* Fees Tab */}
+      {activeTab === "fees" && (
+        <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-6">
+          {/* Fee Management Header & Stats */}
+          <div className="bg-white/80 backdrop-blur-sm rounded-3xl p-8 shadow-2xl">
+            <div className="flex items-center justify-between mb-8">
+              <div>
+                <h3 className="text-2xl font-bold text-[#1a2744]">Student Fee Management</h3>
+                <p className="text-[#1a2744]/70 mt-1">Manage student fee records and track payments</p>
+              </div>
+              <div className="flex gap-3">
+                <motion.button
+                  whileHover={{ scale: 1.05 }}
+                  whileTap={{ scale: 0.95 }}
+                  onClick={() => setShowManualFeeModal(true)}
+                  className="px-6 py-3 rounded-xl bg-gradient-to-r from-blue-500 to-cyan-500 text-white font-semibold flex items-center gap-2"
                 >
-                  <div className="w-12 h-12 rounded-full bg-white/30 flex items-center justify-center mb-4">
-                    <Icon className="w-6 h-6 text-white" />
-                  </div>
-                  <p className="text-white/80 text-sm mb-1">{stat.label}</p>
-                  <p className="text-3xl font-bold text-white">{stat.value}</p>
-                </motion.div>
-              )
-            })}
+                  <Plus className="w-4 h-4" />
+                  Add Manual Record
+                </motion.button>
+                <div className="relative">
+                  <input
+                    type="file"
+                    accept=".xlsx, .xls"
+                    onChange={handleFileUpload}
+                    className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                  />
+                  <motion.button
+                    whileHover={{ scale: 1.05 }}
+                    whileTap={{ scale: 0.95 }}
+                    className="px-6 py-3 rounded-xl bg-gradient-to-r from-green-500 to-emerald-500 text-white font-semibold flex items-center gap-2"
+                  >
+                    {uploading ? (
+                      <motion.div
+                        animate={{ rotate: 360 }}
+                        transition={{ repeat: Infinity, duration: 1 }}
+                        className="w-4 h-4 border-2 border-white border-t-transparent rounded-full"
+                      />
+                    ) : (
+                      <Upload className="w-4 h-4" />
+                    )}
+                    {uploading ? "Processing..." : "Bulk Upload Excel"}
+                  </motion.button>
+                </div>
+                <motion.button
+                  whileHover={{ scale: 1.05 }}
+                  whileTap={{ scale: 0.95 }}
+                  onClick={handleDownloadExcel}
+                  disabled={feeRecords.length === 0}
+                  className="px-6 py-3 rounded-xl bg-gradient-to-r from-purple-500 to-pink-500 text-white font-semibold flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  <Upload className="w-4 h-4 rotate-180" />
+                  Download Report
+                </motion.button>
+              </div>
+            </div>
+
+            {/* Quick Stats */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+              <div className="bg-blue-50 rounded-2xl p-6 border-2 border-blue-100">
+                <p className="text-blue-600 font-semibold mb-2">Total Expected Fees</p>
+                <h4 className="text-3xl font-bold text-[#1a2744]">₹{feeRecords.reduce((sum, r) => sum + r.totalFee, 0).toLocaleString()}</h4>
+              </div>
+              <div className="bg-green-50 rounded-2xl p-6 border-2 border-green-100">
+                <p className="text-green-600 font-semibold mb-2">Total Collected</p>
+                <h4 className="text-3xl font-bold text-[#1a2744]">₹{feeRecords.reduce((sum, r) => sum + r.paidAmount, 0).toLocaleString()}</h4>
+              </div>
+              <div className="bg-orange-50 rounded-2xl p-6 border-2 border-orange-100">
+                <p className="text-orange-600 font-semibold mb-2">Pending Amount</p>
+                <h4 className="text-3xl font-bold text-[#1a2744]">₹{feeRecords.reduce((sum, r) => sum + (r.totalFee - r.paidAmount), 0).toLocaleString()}</h4>
+              </div>
+            </div>
+
+            {/* Fee Records Table */}
+            <div className="overflow-x-auto">
+              <table className="w-full">
+                <thead>
+                  <tr className="border-b-2 border-gray-100">
+                    <th className="text-left py-4 px-4 text-[#1a2744]/70 font-semibold">Student</th>
+                    <th className="text-left py-4 px-4 text-[#1a2744]/70 font-semibold">Semester</th>
+                    <th className="text-left py-4 px-4 text-[#1a2744]/70 font-semibold">Total Fee</th>
+                    <th className="text-left py-4 px-4 text-[#1a2744]/70 font-semibold">Paid</th>
+                    <th className="text-left py-4 px-4 text-[#1a2744]/70 font-semibold">Status</th>
+                    <th className="text-left py-4 px-4 text-[#1a2744]/70 font-semibold">Due Date</th>
+                    <th className="text-left py-4 px-4 text-[#1a2744]/70 font-semibold">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {feeRecords.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="text-center py-8 text-[#1a2744]/50">
+                        No fee records found. Upload an Excel sheet to populate data.
+                      </td>
+                    </tr>
+                  ) : (
+                    feeRecords.map((record, idx) => (
+                      <motion.tr
+                        key={idx}
+                        initial={{ opacity: 0, y: 10 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        transition={{ delay: idx * 0.05 }}
+                        className="border-b border-gray-50 hover:bg-gray-50/50 transition-colors"
+                      >
+                        <td className="py-4 px-4">
+                          <p className="font-bold text-[#1a2744]">{record.studentName}</p>
+                          <p className="text-xs text-[#1a2744]/50">{record.studentId}</p>
+                        </td>
+                        <td className="py-4 px-4 text-[#1a2744]">{record.semester}</td>
+                        <td className="py-4 px-4 font-mono text-[#1a2744]">₹{record.totalFee.toLocaleString()}</td>
+                        <td className="py-4 px-4 font-mono text-green-600">₹{record.paidAmount.toLocaleString()}</td>
+                        <td className="py-4 px-4">
+                          <span className={`px-3 py-1 rounded-full text-xs font-bold ${record.status === 'paid' ? 'bg-green-100 text-green-700' :
+                            record.status === 'pending' ? 'bg-red-100 text-red-700' :
+                              'bg-orange-100 text-orange-700'
+                            }`}>
+                            {record.status?.toUpperCase() || 'UNKNOWN'}
+                          </span>
+                        </td>
+                        <td className="py-4 px-4 text-[#1a2744]/70 text-sm">
+                          {new Date(record.dueDate).toLocaleDateString()}
+                        </td>
+                        <td className="py-4 px-4">
+                          <button className="p-2 hover:bg-gray-100 rounded-lg text-blue-600">
+                            <Eye className="w-4 h-4" />
+                          </button>
+                        </td>
+                      </motion.tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
         </motion.div>
       )}
 
-      {/* Attendance Tab */}
-      {activeTab === "attendance" && (
-        <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-6">
-          {markingAttendance && selectedClass ? (
-            <AttendanceMarker
-              classInfo={{
-                id: selectedClass.id || "class-001",
-                subjectCode: selectedClass.subjectCode || "DS",
-                subjectName: selectedClass.subject,
-                facultyCode: staffData.facultyCode,
-                facultyName: staffData.facultyName,
-                semester: 3,
-                department: "CSE",
-                date: new Date(),
-              }}
-              onClose={() => {
-                setMarkingAttendance(false)
-                setSelectedClass(null)
-              }}
-            />
-          ) : (
-            <>
-              {/* Today's Classes - Quick Mark */}
-              <div className="bg-white/80 backdrop-blur-sm rounded-3xl p-8 shadow-2xl">
-                <h3 className="text-2xl font-bold text-[#1a2744] mb-6">Today's Classes</h3>
-                <p className="text-[#1a2744]/70 mb-6">Mark attendance for your scheduled classes</p>
-                <div className="space-y-4">
-                  {todayClasses.map((cls, idx) => (
-                    <motion.div
-                      key={idx}
-                      initial={{ opacity: 0, x: -20 }}
-                      animate={{ opacity: 1, x: 0 }}
-                      transition={{ delay: idx * 0.1 }}
-                      className="p-6 rounded-2xl border-2 border-blue-200 bg-gradient-to-r from-blue-50 to-cyan-50 hover:shadow-lg transition-all"
-                    >
-                      <div className="flex items-center justify-between">
-                        <div className="flex-1">
-                          <h4 className="text-xl font-bold text-[#1a2744] mb-2">{cls.subject}</h4>
-                          <div className="flex gap-6 text-sm text-[#1a2744]/70">
-                            <div className="flex items-center gap-2">
-                              <Clock className="w-4 h-4" />
-                              {cls.time}
-                            </div>
-                            <div className="flex items-center gap-2">
-                              <Users className="w-4 h-4" />
-                              {cls.students} students
-                            </div>
-                            <div className="flex items-center gap-2">
-                              <FileText className="w-4 h-4" />
-                              {cls.room}
-                            </div>
-                          </div>
-                        </div>
-                        <motion.button
-                          whileHover={{ scale: 1.05 }}
-                          whileTap={{ scale: 0.95 }}
-                          onClick={() => {
-                            setSelectedClass({ ...cls, subjectCode: "DS" })
-                            setMarkingAttendance(true)
-                          }}
-                          className="px-6 py-3 rounded-xl bg-gradient-to-r from-orange-500 to-amber-500 text-white font-semibold flex items-center gap-2"
-                        >
-                          <CheckSquare className="w-4 h-4" />
-                          Mark Attendance
-                        </motion.button>
-                      </div>
-                    </motion.div>
-                  ))}
+      {/* Manual Fee Entry Modal */}
+      {showManualFeeModal && (
+        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+          <motion.div
+            initial={{ opacity: 0, scale: 0.9 }}
+            animate={{ opacity: 1, scale: 1 }}
+            className="bg-white rounded-3xl p-8 max-w-md w-full shadow-2xl border border-gray-100"
+          >
+            <h3 className="text-2xl font-bold text-[#1a2744] mb-6">Add Fee Record</h3>
+            <div className="space-y-4">
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Student ID</label>
+                <input
+                  type="text"
+                  value={manualFeeData.studentId}
+                  onChange={e => setManualFeeData({ ...manualFeeData, studentId: e.target.value })}
+                  className="w-full p-3 rounded-xl border border-gray-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  placeholder="e.g. BT240001DS"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Student Name</label>
+                <input
+                  type="text"
+                  value={manualFeeData.studentName}
+                  onChange={e => setManualFeeData({ ...manualFeeData, studentName: e.target.value })}
+                  className="w-full p-3 rounded-xl border border-gray-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  placeholder="e.g. Rahul Verma"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Semester</label>
+                  <input
+                    type="number"
+                    value={manualFeeData.semester}
+                    onChange={e => setManualFeeData({ ...manualFeeData, semester: parseInt(e.target.value) })}
+                    className="w-full p-3 rounded-xl border border-gray-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Due Date</label>
+                  <input
+                    type="date"
+                    value={manualFeeData.dueDate}
+                    onChange={e => setManualFeeData({ ...manualFeeData, dueDate: e.target.value })}
+                    className="w-full p-3 rounded-xl border border-gray-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Total Fee (₹)</label>
+                  <input
+                    type="number"
+                    value={manualFeeData.totalFee}
+                    onChange={e => setManualFeeData({ ...manualFeeData, totalFee: parseFloat(e.target.value) })}
+                    className="w-full p-3 rounded-xl border border-gray-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Paid Amount (₹)</label>
+                  <input
+                    type="number"
+                    value={manualFeeData.paidAmount}
+                    onChange={e => setManualFeeData({ ...manualFeeData, paidAmount: parseFloat(e.target.value) })}
+                    className="w-full p-3 rounded-xl border border-gray-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  />
                 </div>
               </div>
 
-              {/* Attendance History */}
-              <AttendanceHistory facultyCode={staffData.facultyCode} facultyName={staffData.facultyName} />
-            </>
-          )}
-        </motion.div>
-      )}
-
-      {/* Requests Tab */}
-      {activeTab === "requests" && (
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          className="bg-white/80 backdrop-blur-sm rounded-3xl p-8 shadow-2xl"
-        >
-          <h3 className="text-2xl font-bold text-[#1a2744] mb-6">Incoming Requests</h3>
-          <p className="text-[#1a2744]/70">Accept or reject requests for your classes and resources</p>
-        </motion.div>
-      )}
-
-      {/* Schedule Tab */}
-      {activeTab === "schedule" && (
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          className="bg-white/80 backdrop-blur-sm rounded-3xl p-8 shadow-2xl"
-        >
-          <h3 className="text-2xl font-bold text-[#1a2744] mb-6">Your Schedule</h3>
-          <p className="text-[#1a2744]/70">View your upcoming lectures and classroom locations</p>
-        </motion.div>
-      )}
-
-      {/* Notes Tab */}
-      {activeTab === "notes" && (
-        <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-4">
-          <div className="bg-white/80 backdrop-blur-sm rounded-3xl p-8 shadow-2xl">
-            <div className="flex items-center justify-between mb-6">
-              <div>
-                <h3 className="text-2xl font-bold text-[#1a2744]">My Academic Notes</h3>
-                <p className="text-[#1a2744]/70 text-sm mt-1">You can only edit and manage your own notes</p>
-              </div>
-              <motion.button
-                whileHover={{ scale: 1.05 }}
-                whileTap={{ scale: 0.95 }}
-                className="px-6 py-3 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 text-white font-semibold flex items-center gap-2"
-              >
-                <Upload className="w-4 h-4" />
-                Upload New Note
-              </motion.button>
-            </div>
-
-            <div className="space-y-4">
-              {uploadedNotes.map((note, idx) => (
-                <motion.div
-                  key={note.id}
-                  initial={{ opacity: 0, x: -20 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  transition={{ delay: idx * 0.1 }}
-                  className="p-6 rounded-2xl border-2 border-blue-200 bg-gradient-to-r from-blue-50 to-cyan-50 hover:shadow-lg transition-all"
+              <div className="flex gap-3 mt-6">
+                <button
+                  onClick={() => setShowManualFeeModal(false)}
+                  className="flex-1 py-3 bg-gray-100 hover:bg-gray-200 text-gray-700 font-semibold rounded-xl transition-colors"
                 >
-                  <div className="flex items-start justify-between mb-4">
-                    <div className="flex-1">
-                      <div className="flex items-center gap-3 mb-2">
-                        <FileText className="w-6 h-6 text-blue-600" />
-                        <div>
-                          <h4 className="text-lg font-bold text-[#1a2744]">{note.title}</h4>
-                          <p className="text-sm text-[#1a2744]/70">{note.subject}</p>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-4 text-sm text-[#1a2744]/70">
-                    <div>
-                      <p className="font-semibold text-[#1a2744]">Upload Date</p>
-                      <p>{note.uploadedDate}</p>
-                    </div>
-                    <div>
-                      <p className="font-semibold text-[#1a2744]">Downloads</p>
-                      <p>{note.downloads}</p>
-                    </div>
-                    <div>
-                      <p className="font-semibold text-[#1a2744]">File Size</p>
-                      <p>{note.size}</p>
-                    </div>
-                    <div>
-                      <p className="font-semibold text-[#1a2744]">Actions</p>
-                    </div>
-                  </div>
-
-                  <div className="flex gap-3">
-                    <motion.button
-                      whileHover={{ scale: 1.05 }}
-                      whileTap={{ scale: 0.95 }}
-                      className="flex-1 px-4 py-2 rounded-xl bg-blue-500 text-white font-semibold hover:bg-blue-600 transition-colors"
-                    >
-                      <Eye className="w-4 h-4 inline mr-2" />
-                      View
-                    </motion.button>
-                    <motion.button
-                      whileHover={{ scale: 1.05 }}
-                      whileTap={{ scale: 0.95 }}
-                      className="flex-1 px-4 py-2 rounded-xl bg-orange-500 text-white font-semibold hover:bg-orange-600 transition-colors"
-                    >
-                      Edit
-                    </motion.button>
-                    <motion.button
-                      whileHover={{ scale: 1.05 }}
-                      whileTap={{ scale: 0.95 }}
-                      className="flex-1 px-4 py-2 rounded-xl bg-red-500 text-white font-semibold hover:bg-red-600 transition-colors"
-                    >
-                      Delete
-                    </motion.button>
-                  </div>
-                </motion.div>
-              ))}
+                  Cancel
+                </button>
+                <button
+                  onClick={handleManualFeeSubmit}
+                  disabled={uploading}
+                  className="flex-1 py-3 bg-gradient-to-r from-blue-600 to-cyan-600 text-white font-semibold rounded-xl hover:shadow-lg transition-all disabled:opacity-50"
+                >
+                  {uploading ? "Saving..." : "Save Record"}
+                </button>
+              </div>
             </div>
-          </div>
-        </motion.div>
+          </motion.div>
+        </div>
       )}
 
-      {/* Complaints Tab */}
-      {activeTab === "complaints" && (
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          className="bg-white/80 backdrop-blur-sm rounded-3xl p-8 shadow-2xl"
-        >
-          <h3 className="text-2xl font-bold text-[#1a2744] mb-6">Student Complaints</h3>
-          <p className="text-[#1a2744]/70">View and respond to complaints from your students</p>
-        </motion.div>
-      )}
     </div>
   )
 }

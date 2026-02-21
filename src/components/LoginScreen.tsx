@@ -6,6 +6,7 @@ import { motion, AnimatePresence } from "framer-motion"
 import { GraduationCap, Users, Shield, ArrowRight, AlertCircle, Loader2, CheckCircle2 } from "lucide-react"
 import { useAuth } from "../context/AuthContext"
 import { studentDatabase, staffDatabase } from "../data/mockDatabase"
+import { ThreeDBackground } from "./ThreeDBackground"
 
 type UserRole = "student" | "staff" | "admin"
 
@@ -107,15 +108,29 @@ export function LoginScreen({ onLogin }: LoginScreenProps) {
   }, [])
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-orange-400 via-amber-500 to-blue-500 flex items-center justify-center p-3 sm:p-4 md:p-6">
+    <div className="min-h-screen bg-gradient-to-br from-orange-400 via-amber-500 to-blue-500 flex items-center justify-center p-3 sm:p-4 md:p-6" style={{ perspective: '1000px' }}>
+      {/* 3D Background Layer */}
+      <ThreeDBackground />
+
       <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
+        initial={{ opacity: 0, y: 20, rotateX: 10 }}
+        animate={{ opacity: 1, y: 0, rotateX: 0 }}
         transition={{ duration: 0.5 }}
         className="w-full max-w-2xl"
+        style={{
+          position: 'relative',
+          zIndex: 10,
+          transformStyle: 'preserve-3d'
+        }}
       >
         {/* Main Card */}
-        <div className="backdrop-blur-3xl bg-white/20 border border-white/30 rounded-2xl sm:rounded-3xl p-4 sm:p-6 md:p-8 shadow-2xl smooth-resize">
+        <div
+          className="backdrop-blur-3xl bg-white/20 border border-white/30 rounded-2xl sm:rounded-3xl p-4 sm:p-6 md:p-8 shadow-2xl smooth-resize"
+          style={{
+            transform: 'translateZ(50px)',
+            boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25), 0 0 50px rgba(251, 146, 60, 0.3)',
+          }}
+        >
           {/* Header */}
           <div className="text-center mb-6 sm:mb-8">
             <motion.div

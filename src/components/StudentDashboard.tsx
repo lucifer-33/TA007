@@ -66,9 +66,7 @@ export function StudentDashboard() {
     return timetableDatabase
       .filter(entry => entry.day === today && entry.facultyId) // Basic filtering
       .map(entry => {
-        // Explicitly cast entry to any if the type doesn't have these properties, 
-        // OR better yet, let's fix the type definition later. For now, accessing properties 
-        // that definitely exist in the mock data object but might not be in the inferred type.
+        // Explicitly cast entry to any to bypass strict type checking for now
         const e = entry as any;
         const endHour = parseInt(e.endTime.split(':')[0])
         const faculty = staffDatabase.find(s => s.id === e.facultyId)
@@ -489,7 +487,7 @@ export function StudentDashboard() {
   )
 
   // Fetch real-time bonafide requests
-  const { data: bonafideRequests, loading: bonafideLoading } = useBonafideRequests({ studentId: user?.collegeId })
+  const { data: bonafideRequests, loading: bonafideLoading } = useBonafideRequests(user?.collegeId)
 
   // Get the most recent request
   const currentBonafide = bonafideRequests.length > 0 ? bonafideRequests[0] : null
@@ -842,7 +840,7 @@ export function StudentDashboard() {
           department: studentData.branch,
           semester: studentData.semester,
           email: user.email || `${user.collegeId}@college.edu`,
-          status: "enrolled",
+          // status: "enrolled", // Removed as per type definition
         })
       } catch (error) {
         console.error("Error enrolling in event:", error)
@@ -906,11 +904,16 @@ export function StudentDashboard() {
           >
             {filteredEvents.map((event, idx) => {
               const isEnrolled = enrolledEventIds.has(event.id!)
-              const eventDate = event.date.toDate()
+              // Safely convert date: handle Firestore Timestamps, Date objects, and string dates
+              const eventDate = event.date && typeof event.date.toDate === 'function'
+                ? event.date.toDate()
+                : event.date instanceof Date
+                  ? event.date
+                  : new Date(event.date)
 
               return (
                 <motion.div
-                  key={event.id}
+                  key={event.id || idx}
                   variants={itemVariants}
                   whileHover={{ y: -8 }}
                   className="p-6 rounded-2xl bg-gradient-to-br from-white to-purple-50 border-2 border-purple-100 shadow-lg"
@@ -928,17 +931,19 @@ export function StudentDashboard() {
                       {eventDate.toLocaleDateString()} at {eventDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                     </p>
                     <p className="flex items-center gap-2">
-                      <MapPin className="w-4 h-4" /> {event.venue}
+                      <MapPin className="w-4 h-4" /> {event.venue || (event as any).location || 'TBA'}
                     </p>
+                    {event.capacity && (
                     <p className="flex items-center gap-2">
-                      <Users className="w-4 h-4" /> {event.registered}/{event.capacity} enrolled
+                      <Users className="w-4 h-4" /> {event.registered || 0}/{event.capacity} enrolled
                     </p>
+                    )}
                     <span className="inline-block px-3 py-1 rounded-full bg-purple-100 text-purple-700 text-xs font-semibold capitalize">
                       {event.type}
                     </span>
                   </div>
 
-                  {!isEnrolled && event.registered < event.capacity ? (
+                  {!isEnrolled && (!event.capacity || (event.registered || 0) < event.capacity) ? (
                     <motion.button
                       whileHover={{ scale: 1.02 }}
                       whileTap={{ scale: 0.98 }}

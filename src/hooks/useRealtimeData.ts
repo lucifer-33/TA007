@@ -1,187 +1,203 @@
+/**
+ * Real-Time Data Hooks
+ * Uses Firestore onSnapshot for live data, with mock data fallback
+ */
+
 import { useState, useEffect } from 'react'
-import { Logger } from '../utils/logger'
+import { db } from '../services/firebaseConfig'
+import {
+    collection,
+    query,
+    where,
+    orderBy,
+    onSnapshot,
+    DocumentData,
+} from 'firebase/firestore'
 import {
     eventDatabase,
     notesDatabase,
     studentDatabase,
     staffDatabase,
-    feeDatabase
+    feeDatabase,
 } from '../data/mockDatabase'
 
-// Use the imported data as initial state for mocks
-const mockEvents = eventDatabase
-const mockNotes = notesDatabase
-const mockFees = feeDatabase
-const mockEnrollments: any[] = []
+// Helper: check if Firestore is available
+let firestoreAvailable: boolean | null = null
 
-// Generate mock complaints/bonafide since they weren't explicitly in the user's big list but we need them for the UI
-const mockComplaints = [
-    {
-        id: "CMP001",
-        title: "Projector Malfunction",
-        description: "The projector in VS-006 has a flickering display.",
-        category: "Infrastructure",
-        status: "open",
-        isAnonymous: false,
-        studentName: "Kunal Khande",
-        department: "CSE",
-        submittedAt: { toDate: () => new Date() }
-    }
-]
-
-const mockBonafideRequests = [
-    {
-        id: "BON001",
-        studentName: "Sumit Akare",
-        rollNumber: "BT240002DS",
-        department: "CSE",
-        semester: 4,
-        purpose: "Visa Application",
-        status: "pending",
-        requestedAt: { toDate: () => new Date() }
-    }
-]
-
-export function useRealtimeData(collection: string, query?: any) {
-    const [data, setData] = useState<any[]>([])
+function useFirestoreCollection(
+    collectionName: string,
+    constraints: any[] = [],
+    fallbackData: any[] = []
+) {
+    const [data, setData] = useState<any[]>(fallbackData)
     const [loading, setLoading] = useState(true)
-    const [error, setError] = useState<string | null>(null)
+    const [error, setError] = useState<any>(null)
 
     useEffect(() => {
-        Logger.debug(`useRealtimeData: ${collection}`, { query }, 'RealtimeHook')
-        setLoading(false)
-    }, [collection, query])
+        // If we already know Firestore is unavailable, use fallback immediately
+        if (firestoreAvailable === false) {
+            setData(fallbackData)
+            setLoading(false)
+            return
+        }
+
+        try {
+            const q = query(collection(db, collectionName), ...constraints)
+            const unsubscribe = onSnapshot(
+                q,
+                (snapshot) => {
+                    firestoreAvailable = true
+                    const docs = snapshot.docs.map((doc) => ({
+                        id: doc.id,
+                        ...doc.data(),
+                    }))
+                    setData(docs.length > 0 ? docs : fallbackData)
+                    setLoading(false)
+                },
+                (err) => {
+                    console.warn(`Firestore listener error for ${collectionName}:`, err.message)
+                    firestoreAvailable = false
+                    setData(fallbackData)
+                    setError(err)
+                    setLoading(false)
+                }
+            )
+            return () => unsubscribe()
+        } catch (err) {
+            console.warn(`Firestore setup error for ${collectionName}:`, err)
+            firestoreAvailable = false
+            setData(fallbackData)
+            setLoading(false)
+        }
+    }, [collectionName])
 
     return { data, loading, error }
 }
 
+// ==========================================
+// EVENTS HOOK
+// ==========================================
 export function useEvents() {
-    const [events, setEvents] = useState<any[]>(mockEvents)
-    const [loading, setLoading] = useState(false)
-
-    useEffect(() => {
-        setEvents(mockEvents)
-        setLoading(false)
-    }, [])
-
-    return { data: events, events, loading }
+    return useFirestoreCollection(
+        'events',
+        [orderBy('date', 'asc')],
+        eventDatabase
+    )
 }
 
-export function useComplaints(filters?: any) {
-    const [complaints, setComplaints] = useState<any[]>(mockComplaints)
-    const [loading, setLoading] = useState(false)
+// ==========================================
+// COMPLAINTS HOOK
+// ==========================================
+export function useComplaints(studentId?: string) {
+    const constraints = studentId
+        ? [where('studentId', '==', studentId), orderBy('createdAt', 'desc')]
+        : [orderBy('createdAt', 'desc')]
 
-    useEffect(() => {
-        setComplaints(mockComplaints)
-        setLoading(false)
-    }, [filters])
-
-    return { data: complaints, complaints, loading }
+    return useFirestoreCollection('complaints', constraints, [])
 }
 
-export function useNotes(filters?: any) {
-    const [notes, setNotes] = useState<any[]>(mockNotes)
-    const [loading, setLoading] = useState(false)
+// ==========================================
+// NOTES HOOK
+// ==========================================
+export function useNotes(department?: string, semester?: number) {
+    // Map mock notes to match the expected format
+    const fallbackNotes = notesDatabase.map((n) => ({
+        id: n.id,
+        title: n.title,
+        uploadedBy: n.staffId,
+        uploadedByName: n.staffName,
+        subjectCode: n.course,
+        semester: n.semester,
+        uploadedAt: n.uploadDate,
+        views: n.views,
+        downloads: n.downloads,
+        fileUrl: '#',
+    }))
 
-    useEffect(() => {
-        setNotes(mockNotes)
-        setLoading(false)
-    }, [filters])
-
-    return { data: notes, notes, loading }
+    return useFirestoreCollection(
+        'notes',
+        [orderBy('uploadedAt', 'desc')],
+        fallbackNotes
+    )
 }
 
+// ==========================================
+// BONAFIDE REQUESTS HOOK
+// ==========================================
 export function useBonafideRequests(studentId?: string) {
-    const [requests, setRequests] = useState<any[]>(mockBonafideRequests)
-    const [loading, setLoading] = useState(false)
+    const constraints = studentId
+        ? [where('studentId', '==', studentId), orderBy('requestedAt', 'desc')]
+        : [orderBy('requestedAt', 'desc')]
 
-    useEffect(() => {
-        setRequests(mockBonafideRequests)
-        setLoading(false)
-    }, [studentId])
-
-    return { data: requests, requests, loading }
+    return useFirestoreCollection('bonafide_requests', constraints, [])
 }
 
-export function useStudentEnrollments(studentId: string) {
-    const [enrollments, setEnrollments] = useState<any[]>([])
-    const [loading, setLoading] = useState(false)
+// ==========================================
+// STUDENT ENROLLMENTS HOOK
+// ==========================================
+export function useStudentEnrollments(studentId?: string) {
+    if (!studentId) {
+        return { data: [], loading: false, error: null }
+    }
 
-    useEffect(() => {
-        // First try to find explicit enrollments (which might be empty right now)
-        const explicitEnrollments = mockEnrollments.filter(e => e.studentId === studentId)
-
-        if (explicitEnrollments.length > 0) {
-            setEnrollments(explicitEnrollments)
-        } else {
-            // Fallback: Check the student object for 'events' array
-            const student = studentDatabase.find(s => s.id === studentId)
-            if (student && student.events && Array.isArray(student.events)) {
-                // Map the string names to meaningful objects
-                const derivedEnrollments = student.events.map((evtName: string, idx: number) => ({
-                    id: `ENR_MOCK_${studentId}_${idx}`,
-                    studentId: studentId,
-                    eventId: `EVT_${idx}`, // Mock ID
-                    eventName: evtName,
-                    status: 'registered',
-                    enrolledAt: new Date().toISOString()
-                }))
-                setEnrollments(derivedEnrollments)
-            } else {
-                setEnrollments([])
-            }
-        }
-        setLoading(false)
-    }, [studentId])
-
-    return { data: enrollments, enrollments, loading }
+    return useFirestoreCollection(
+        'event_enrollments',
+        [where('studentId', '==', studentId)],
+        []
+    )
 }
 
-export function useStudentFees(studentId: string) {
-    const [fees, setFees] = useState<any[]>([])
-    const [loading, setLoading] = useState(false)
+// ==========================================
+// STUDENT FEES HOOK
+// ==========================================
+export function useStudentFees(studentId?: string) {
+    if (!studentId) {
+        return { data: [], loading: false, error: null }
+    }
 
-    useEffect(() => {
-        const explicitFees = feeDatabase.filter(f => f.studentId === studentId)
+    const fallbackFees = feeDatabase.filter((f) => f.studentId === studentId)
 
-        if (explicitFees.length > 0) {
-            setFees(explicitFees)
-        } else {
-            // Fallback: Check the student object for 'fees' string
-            const student = studentDatabase.find(s => s.id === studentId)
-            if (student && student.fees) {
-                // Create a synthetic fee record based on the status string
-                const isPaid = student.fees === 'Paid'
-                setFees([{
-                    id: `FEE_MOCK_${studentId}`,
-                    studentId: studentId,
-                    semester: student.semester || 4,
-                    totalFee: 50000,
-                    paidAmount: isPaid ? 50000 : 25000,
-                    status: isPaid ? 'paid' : 'pending',
-                    dueDate: '2026-03-31'
-                }])
-            } else {
-                setFees([])
-            }
-        }
-        setLoading(false)
-    }, [studentId])
-
-    return { data: fees, fees, loading }
+    return useFirestoreCollection(
+        'fees',
+        [where('studentId', '==', studentId)],
+        fallbackFees
+    )
 }
 
-// New Hook for User Management
+// ==========================================
+// STUDENT DATA HELPERS (from mock database)
+// ==========================================
+export function getStudentData(collegeId: string) {
+    return studentDatabase.find((s) => s.id === collegeId) || null
+}
+
+export function getStaffData(collegeId: string) {
+    return (
+        staffDatabase.find((s) => s.id === collegeId || s.oldCode === collegeId) ||
+        null
+    )
+}
+
+// ==========================================
+// USERS HOOK (Admin use - combined students & staff)
+// ==========================================
 export function useUsers() {
-    const [students, setStudents] = useState<any[]>(studentDatabase)
-    const [staff, setStaff] = useState<any[]>(staffDatabase)
-    const [loading, setLoading] = useState(false)
-
-    useEffect(() => {
-        setStudents(studentDatabase)
-        setStaff(staffDatabase)
-        setLoading(false)
-    }, [])
-
-    return { students, staff, loading }
+    const allUsers = [
+        ...studentDatabase.map((s) => ({
+            id: s.id,
+            name: s.name,
+            email: s.email,
+            role: 'student' as const,
+            department: s.branch,
+            semester: s.semester,
+        })),
+        ...staffDatabase.map((s) => ({
+            id: s.id,
+            name: s.name,
+            email: s.email,
+            role: 'staff' as const,
+            department: s.department,
+        })),
+    ]
+    return { data: allUsers, loading: false, error: null }
 }
