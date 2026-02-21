@@ -99,31 +99,4 @@ These are included to show future scalability, not full implementation.
 	•	Exams, events, and holidays together
 	•	Simple filters to focus on what matters
 
-⸻
 
-## Deploy to Firebase Hosting
-
-This project is a **Vite SPA**. The production build output goes to **`build/`**.
-
-### One-time setup
-
-1) Install Firebase CLI:
-
-```bash
-npm i -g firebase-tools
-```
-
-2) Login:
-
-```bash
-firebase login
-```
-
-3) Set your Firebase project id in `.firebaserc` (replace `YOUR_FIREBASE_PROJECT_ID`).
-
-### Deploy
-
-```bash
-npm run build
-firebase deploy --only hosting
-```
